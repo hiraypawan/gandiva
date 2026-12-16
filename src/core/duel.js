@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { ASTRA_KEYS, ASTRAS, ASTRA_BY_ID, astraForCode } from '../combat/astras.js';
 import { clamp } from '../core/math.js';
+import { KauravaEncounter } from '../army/kaurava.js';
 
 export const GAME = {
   TITLE: 'title', FIGHT: 'fight', PAUSE: 'pause', VICTORY: 'victory', DEFEAT: 'defeat',
@@ -36,13 +37,15 @@ export class Duel {
   }
 
   _wiring() {
-    this.screens.onStart = () => this.start();
+    this.screens.onStart = () => this.start('duel');
+    this.screens.onSkirmish = () => this.start('skirmish');
     this.screens.onRestart = () => this.restart();
     this.screens.onResume = () => this.resume();
   }
 
-  start() {
+  start(mode = 'duel') {
     if (this.state === GAME.FIGHT) return;
+    this.mode = mode;
     this.state = GAME.FIGHT;
     this.screens.hide();
     this.hud.showHUD(true);
@@ -57,6 +60,25 @@ export class Duel {
     this.player.pitch = 0.02;
     this.player.camera.rotation.set(this.player.pitch, this.player.yaw, 0);
     if (this.player.view) this.player.view.visible = true;
+    this.skirmish?.dispose();
+    this.skirmish = null;
+    this.boss.root.visible = mode === 'duel';
+    this.hud.showBoss(mode === 'duel');
+    this.hud.setObjective('');
+    if (mode === 'skirmish') {
+      this.boss.dead = true; // prevents the hidden duel boss from receiving stray astra hits
+      this.skirmish = new KauravaEncounter(this.scene, {
+        arrows: this.arrows, player: this.player, fx: this.fx, audio: this.audio,
+        onComplete: () => this._skirmishWin(),
+      });
+      this.arrows.onTargetHit = (enemy, arrow) => this.skirmish?.damage(enemy, arrow.damage * (1 + this.player.karma / 100), arrow);
+      this.hud.setObjective('SKIRMISH · DEFEAT ALL ' + this.skirmish.remaining + ' KAURAVA ARCHERS');
+      this.hud.toast('THE LINES ADVANCE', 'Watch for the red tell before each volley', 3000);
+    } else {
+      this.boss.dead = false;
+      this.arrows.onTargetHit = () => {};
+      this.hud.toast('THE DUEL BEGINS', 'Karna of Anga stands before you', 2600);
+    }
     this.canvasLock?.();
   }
 
@@ -76,6 +98,17 @@ export class Duel {
     this.canvasLock?.();
   }
 
+  _skirmishWin() {
+    if (this.state !== GAME.FIGHT) return;
+    this.state = GAME.VICTORY;
+    this.hud.showHUD(false);
+    this.hud.setObjective('');
+    this.audio.sfx('victory');
+    this.audio.sfx('gong');
+    const stats = `KAURAVA ARCHERS DEFEATED · PARRIES ${this.stats.parries} · ASTRAS LOOSED ${this.stats.astras}`;
+    setTimeout(() => this.screens.renderSkirmishVictory(stats), 900);
+  }
+
   win() {
     if (this.state !== GAME.FIGHT) return;
     this.state = GAME.VICTORY;
@@ -93,9 +126,13 @@ export class Duel {
     this.state = GAME.DEFEAT;
     this.hud.showHUD(false);
     this.audio.sfx('defeat');
-    const pct = Math.round((1 - this.boss.hp / this.boss.maxHp) * 100);
-    const stats = `KARNA WOUNDED ${pct}% · PARRIES ${this.stats.parries} · ASTRAS LOOSED ${this.stats.astras}`;
-    setTimeout(() => this.screens.renderDefeat(stats), 1700);
+    const stats = this.mode === 'skirmish'
+      ? `ARCHERS REMAINING ${this.skirmish?.remaining ?? 0} · PARRIES ${this.stats.parries} · ASTRAS LOOSED ${this.stats.astras}`
+      : `KARNA WOUNDED ${Math.round((1 - this.boss.hp / this.boss.maxHp) * 100)}% · PARRIES ${this.stats.parries} · ASTRAS LOOSED ${this.stats.astras}`;
+    this.hud.setObjective('');
+    setTimeout(() => this.mode === 'skirmish'
+      ? this.screens.renderSkirmishDefeat(stats)
+      : this.screens.renderDefeat(stats), 1200);
   }
 
   // ------------------------------------------------------------ title camera
@@ -153,6 +190,26 @@ export class Duel {
     const sens = input.locked ? 1 : 1; // mouse deltas only accumulate when locked
     this.player.look(input.mouse.dx * sens, input.mouse.dy * sens);
     this.player.update(dt, input);
+
+    if (this.mode === 'skirmish') {
+      for (let i = 0; i < ASTRAS.length; i++) this.cooldowns[i] = Math.max(0, this.cooldowns[i] - dt);
+      const skirmishCode = input.consumeAny(ASTRA_KEYS);
+      if (skirmishCode) this.castAstra(skirmishCode);
+      if (this.player.pendingRelease) {
+        const r = this.player.pendingRelease;
+        this.player.pendingRelease = null;
+        this.arrows.spawn({ origin: r.origin, dir: r.dir, speed: 34 + r.power * 46, power: r.power, damage: 16 + r.power * 24, kind: 'normal' });
+        this.audio.sfx('bowRelease');
+        this.audio.sfx('arrowWhoosh');
+      }
+      this.skirmish?.update(dt);
+      this.arrows.update(dt);
+      this.hud.setObjective(`SKIRMISH · ${this.skirmish?.remaining ?? 0} KAURAVA ARCHERS REMAIN`);
+      this.hud.updatePlayer(this.player);
+      this.hud.updateAstras(this.cooldowns, this.player.tejas);
+      if (this.player.dead && this.state === GAME.FIGHT) this.lose();
+      return;
+    }
 
     // --- astras
     for (let i = 0; i < ASTRAS.length; i++) this.cooldowns[i] = Math.max(0, this.cooldowns[i] - dt);
@@ -221,7 +278,7 @@ export class Duel {
     const astra = astraForCode(code);
     if (!astra || i < 0) return;
     if (this.cooldowns[i] > 0) { this.audio.sfx('ui'); return; }
-    if (astra.kind === 'execute' && this.boss.hp > this.boss.maxHp * 0.15) {
+    if (this.mode !== 'skirmish' && astra.kind === 'execute' && this.boss.hp > this.boss.maxHp * 0.15) {
       this.hud.toast('NOT YET', 'Anjalika answers only a spent foe', 1300);
       this.audio.sfx('ui');
       return;
@@ -233,6 +290,35 @@ export class Duel {
     }
     this.cooldowns[i] = astra.cooldown;
     this.hud.fireSlot(i);
+    if (this.mode === 'skirmish') {
+      this.stats.astras++;
+      this.audio.sfx('astraCast');
+      this.audio.sfx('montra');
+      const origin = this.camera.position.clone();
+      const forward = this.player.forward();
+      let impact = origin.clone().addScaledVector(forward, 24);
+      let best = Infinity;
+      for (const enemy of this.skirmish?.enemies ?? []) {
+        if (!enemy.alive) continue;
+        const center = enemy.root.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+        const along = center.clone().sub(origin).dot(forward);
+        if (along < 0 || along > 48) continue;
+        const miss = center.distanceTo(origin.clone().addScaledVector(forward, along));
+        if (miss < Math.max(2, astra.radius) && along < best) { best = along; impact = center; }
+      }
+      const radius = Math.max(4, astra.radius);
+      this.fx.astraBurst(impact, astra, { scale: 0.9 + radius * 0.06, mandala: astra.kind === 'ultimate' || astra.kind === 'execute' });
+      this.fx.beam(new THREE.Vector3(impact.x, impact.y + 18, impact.z), new THREE.Vector3(impact.x, 0.2, impact.z), astra.color2 ?? 0xffe0a0, 0.55);
+      for (const enemy of this.skirmish?.enemies ?? []) {
+        if (enemy.alive && enemy.root.position.distanceTo(impact) <= radius) {
+          this.skirmish.damage(enemy, astra.damage, { pos: impact.clone(), astra });
+        }
+      }
+      this.player.camShake = Math.max(this.player.camShake, 0.55);
+      this.hud.toast(astra.name, 'Astra strikes the Kaurava line', 1500);
+      return;
+    }
+
     this.stats.astras++;
     this.audio.sfx('astraCast');
     this.audio.sfx('montra');

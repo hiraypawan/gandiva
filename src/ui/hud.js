@@ -133,7 +133,7 @@ const css = `
   .screen.title h1 { font: 900 clamp(56px, 9.2vw, 132px) 'Cinzel', serif; letter-spacing: .08em; line-height: .95; margin: 0;
     color: #f9e9c4; text-shadow: 0 4px 26px rgba(0,0,0,.62), 0 0 70px rgba(255,168,70,.28); }
   .screen.title .lore { margin: 24px 0 0; max-width: 480px; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.62; color: #efdcb8; text-shadow: 0 2px 10px rgba(0,0,0,.8); }
-  .screen.title .menuline { justify-content: flex-start; margin-top: 34px; gap: 16px; }
+  .screen.title .menuline { justify-content: flex-start; margin-top: 34px; gap: 12px; flex-wrap: wrap; }
   .screen.title .hintline { text-align: left; }
   .screen.title button { padding: 14px 34px; font-size: 15px; letter-spacing: .2em; border-radius: 2px; }
   .screen.title #btn-play { background: linear-gradient(#e0a23a, #a86a1c); color: #1b1006; border-color: #ffe2a0;
@@ -253,6 +253,16 @@ export class HUD {
 
   showBoss(v) { this.bossEl.classList.toggle('show', v); }
 
+  setObjective(text) {
+    if (!this.objectiveEl) {
+      this.objectiveEl = document.createElement('div');
+      this.objectiveEl.style.cssText = 'position:fixed;top:24px;left:50%;transform:translateX(-50%);padding:10px 18px;border:1px solid rgba(255,205,120,.38);background:rgba(18,13,10,.72);color:#f6e4bd;font:600 12px/1.4 sans-serif;letter-spacing:.16em;text-align:center;z-index:20;pointer-events:none;text-shadow:0 1px 8px #000';
+      this.root.appendChild(this.objectiveEl);
+    }
+    this.objectiveEl.textContent = text || '';
+    this.objectiveEl.style.display = text ? 'block' : 'none';
+  }
+
   updateBoss(hp, maxHp, phase) {
     this.bossFill.style.transform = `scaleX(${Math.max(0, hp / maxHp)})`;
     this.bossGhost.style.transform = `scaleX(${Math.max(0, hp / maxHp)})`;
@@ -327,6 +337,7 @@ export class Screens {
     this.container = document.createElement('div');
     document.body.appendChild(this.container);
     this.onStart = null;
+    this.onSkirmish = null;
     this.onResume = null;
     this.onRestart = null;
     this.onMenu = null;
@@ -354,13 +365,15 @@ export class Screens {
         <p class="lore">“Karna and Arjuna, the two sons of the same sun, met upon the field.
         One held the bow of a god; the other wore the armour of one.”</p>
         <div class="menuline">
-          <button id="btn-play">DRAW THE BOW</button>
+          <button id="btn-play">DUEL KARNA</button>
+          <button id="btn-skirmish">SKIRMISH · KAURAVA ARCHERS</button>
           <button id="btn-how">HOW TO FIGHT</button>
         </div>
-        <p class="hintline">HEADPHONES RECOMMENDED · CLICK TO TAKE THE BOW</p>
+        <p class="hintline">DUEL KARNA OR SURVIVE THE KAURAVA ARCHER LINE · HEADPHONES RECOMMENDED</p>
       </div>
     `, 'title');
     s.querySelector('#btn-play').onclick = () => this.onStart?.();
+    s.querySelector('#btn-skirmish').onclick = () => this.onSkirmish?.();
     s.querySelector('#btn-how').onclick = () => this.renderHowTo();
   }
 
@@ -415,6 +428,35 @@ export class Screens {
         Arjuna lowered Gandiva, and the field was quiet.”</p>
         <p class="karma">${stats}</p>
         <div class="menuline"><button id="btn-again">FIGHT AGAIN</button></div>
+      </div>
+    `);
+    s.querySelector('#btn-again').onclick = () => this.onRestart?.();
+  }
+
+  renderSkirmishVictory(stats) {
+    this.state = 'victory';
+    const s = this._screen(`
+      <div class="fade-in">
+        <h2>THE KURUKSHETRA LINE HOLDS</h2>
+        <h1 style="font-size:clamp(36px,6vw,74px)">VICTORY</h1>
+        <p class="lore">The Kaurava volley breaks. The field is yours—for this encounter.</p>
+        <p class="karma">${stats}</p>
+        <div class="menuline"><button id="btn-again">FIGHT AGAIN</button><button id="btn-menu">RETURN TO TITLE</button></div>
+      </div>
+    `);
+    s.querySelector('#btn-again').onclick = () => this.onRestart?.();
+    s.querySelector('#btn-menu').onclick = () => { window.location.reload(); };
+  }
+
+  renderSkirmishDefeat(stats) {
+    this.state = 'defeat';
+    const s = this._screen(`
+      <div class="fade-in">
+        <h2>THE LINE HAS FALLEN</h2>
+        <h1 style="font-size:clamp(36px,6vw,74px)">DEFEAT</h1>
+        <p class="lore">The Kaurava archers hold the field. Regroup and try again.</p>
+        <p class="karma">${stats}</p>
+        <div class="menuline"><button id="btn-again">RETRY SKIRMISH</button></div>
       </div>
     `);
     s.querySelector('#btn-again').onclick = () => this.onRestart?.();
