@@ -1,104 +1,231 @@
-// Arrow projectiles with gravity, trail ribbons and impact resolution.
-// Impact FX differ by what was hit: armour, flesh, ground, banner, tree, shrine.
+// Arrows: procedural high-detail arrow meshes with metallic broadheads,
+// fletching, glowing astra cores, additive light trails, gravity ballistics
+// and collision resolution for the boss, the player, the ground and the shrine.
 
 import * as THREE from 'three';
 
 const GRAVITY = 9.8;
 
+let _glow = null;
+function glowTex() {
+  if (_glow) return _glow;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.3, 'rgba(255,255,255,0.6)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  _glow = new THREE.CanvasTexture(c);
+  return _glow;
+}
+
+const _shaftMat = new THREE.MeshStandardMaterial({ color: 0xc99a58, roughness: 0.45, metalness: 0.3 });
+const _headMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.2, metalness: 0.95 });
+const _fletchMat = new THREE.MeshStandardMaterial({ color: 0xd8b46a, roughness: 0.7, side: THREE.DoubleSide });
+const _fletchRed = new THREE.MeshStandardMaterial({ color: 0xb43a22, roughness: 0.7, side: THREE.DoubleSide });
+const _nockMat = new THREE.MeshStandardMaterial({ color: 0xf0c060, roughness: 0.3, metalness: 0.85 });
+
+const _geoCache = {};
+function arrowGeos() {
+  if (_geoCache.shaft) return _geoCache;
+  const shaft = new THREE.CylinderGeometry(0.012, 0.014, 1.05, 8, 1);
+  shaft.rotateX(Math.PI / 2);
+  const head = new THREE.ConeGeometry(0.042, 0.2, 8);
+  head.rotateX(Math.PI / 2);
+  const collar = new THREE.CylinderGeometry(0.02, 0.02, 0.045, 8);
+  collar.rotateX(Math.PI / 2);
+  const nock = new THREE.CylinderGeometry(0.018, 0.018, 0.05, 8);
+  nock.rotateX(Math.PI / 2);
+  const vane = new THREE.PlaneGeometry(0.075, 0.26, 1, 3);
+  const vp = vane.attributes.position;
+  for (let i = 0; i < vp.count; i++) {
+    const y = vp.getY(i);
+    vp.setX(i, vp.getX(i) + (y + 0.13) / 0.26 * 0.03);
+  }
+  vane.computeVertexNormals();
+  _geoCache.shaft = shaft; _geoCache.head = head; _geoCache.collar = collar;
+  _geoCache.nock = nock; _geoCache.vane = vane;
+  return _geoCache;
+}
+
 export class Arrow {
-  constructor(scene, { origin, dir, speed, power, kind = 'normal', astra = null, damage = 10 }) {
+  constructor(scene, { origin, dir, speed = 40, power = 1, kind = 'normal', astra = null, damage = 10, fromBoss = false, homeTarget = null, fx = null }) {
     this.scene = scene;
     this.pos = origin.clone();
+    this.prev = origin.clone();
     this.vel = dir.clone().normalize().multiplyScalar(speed);
+    this.speed = speed;
     this.power = power;
     this.kind = kind;
     this.astra = astra;
     this.damage = damage;
-    this.life = 4;
+    this.fromBoss = fromBoss;
+    this.homeTarget = homeTarget;
+    this.homing = !!homeTarget;
+    this.fx = fx;
+    this.life = 4.5;
     this.dead = false;
-    this.prev = this.pos.clone();
+    this.heavy = !!astra;
+    this.age = 0;
+    this._sparkAcc = 0;
 
+    const G = arrowGeos();
     const g = new THREE.Group();
-    const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.012, 1.0, 5),
-      new THREE.MeshStandardMaterial({ color: kind === 'normal' ? 0xcaa46a : astra?.color ?? 0xffffff, emissive: astra ? new THREE.Color(astra.color) : 0x000000, emissiveIntensity: astra ? 1.2 : 0 }),
-    );
-    shaft.rotation.x = Math.PI / 2;
+
+    const color = astra ? new THREE.Color(astra.color) : null;
+    const color2 = astra ? new THREE.Color(astra.color2 ?? 0xffffff) : null;
+
+    const shaftMat = astra
+      ? new THREE.MeshStandardMaterial({ color: 0x2a1a0a, emissive: color, emissiveIntensity: 1.6, roughness: 0.4, metalness: 0.4 })
+      : (fromBoss ? new THREE.MeshStandardMaterial({ color: 0x6a3a1c, roughness: 0.5, metalness: 0.3, emissive: 0x220800, emissiveIntensity: 0.4 }) : _shaftMat);
+    const shaft = new THREE.Mesh(G.shaft, shaftMat);
+    shaft.position.z = -0.08;
     g.add(shaft);
-    const head = new THREE.Mesh(
-      new THREE.ConeGeometry(0.035, 0.13, 6),
-      new THREE.MeshStandardMaterial({ color: 0xffe7a8, metalness: 0.85, roughness: 0.25, emissive: astra ? new THREE.Color(astra.color2) : 0x000000, emissiveIntensity: astra ? 1.5 : 0 }),
-    );
-    head.rotation.x = -Math.PI / 2;
-    head.position.z = -0.56;
+    const head = new THREE.Mesh(G.head, astra ? new THREE.MeshStandardMaterial({ color: color2, emissive: color2, emissiveIntensity: 2.2, roughness: 0.25, metalness: 0.6 }) : _headMat);
+    head.position.z = 0.52;
+    head.castShadow = false;
     g.add(head);
-    const fletch = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0xd9b25e, side: THREE.DoubleSide }));
-    fletch.position.z = 0.42;
-    g.add(fletch);
-    if (astra) {
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        color: new THREE.Color(astra.color), transparent: true, opacity: 0.8,
+    const collar = new THREE.Mesh(G.collar, _nockMat);
+    collar.position.z = 0.4; g.add(collar);
+    const nock = new THREE.Mesh(G.nock, _nockMat);
+    nock.position.z = -0.58; g.add(nock);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
+      const v = new THREE.Mesh(G.vane, astra ? new THREE.MeshBasicMaterial({ color: color2 }) : (fromBoss ? _fletchRed : _fletchMat));
+      v.position.set(Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.43);
+      v.rotation.z = a;
+      g.add(v);
+    }
+
+    this.extraGlowMats = [];
+    if (astra || fromBoss) {
+      const c = astra ? color : new THREE.Color(0xff7a2a);
+      const glowMat = new THREE.SpriteMaterial({
+        map: glowTex(), color: astra ? color : new THREE.Color(0xffc070), transparent: true, opacity: astra ? 1.0 : 0.62,
         blending: THREE.AdditiveBlending, depthWrite: false,
-      }));
-      glow.scale.setScalar(0.9);
+      });
+      const glow = new THREE.Sprite(glowMat);
+      glow.scale.setScalar(astra ? 2.1 : 0.9);
+      glow.position.z = 0.3;
       g.add(glow);
-      this.light = new THREE.PointLight(astra.color, 8, 6, 2);
+      this.glow = glow;
+      if (astra) {
+        const coreMat = new THREE.SpriteMaterial({
+          map: glowTex(), color: color2, transparent: true, opacity: 0.95,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const core = new THREE.Sprite(coreMat);
+        core.scale.setScalar(0.8);
+        core.position.z = 0.42;
+        g.add(core);
+        this.core = core;
+        this.extraGlowMats.push(coreMat);
+      }
+      this.extraGlowMats.push(glowMat);
+      this.light = new THREE.PointLight(c, astra ? 34 : 7, astra ? 10 : 5, 2);
+      this.light.position.z = 0.3;
       g.add(this.light);
     }
+
     g.position.copy(this.pos);
     g.lookAt(this.pos.clone().add(this.vel));
     scene.add(g);
     this.mesh = g;
 
-    // trail ribbon
-    this.trailPts = [];
+    // Trail ribbon (triangle strip via BufferGeometry Line)
+    const maxTrail = 26;
+    this.maxTrail = maxTrail;
+    this.trailArr = new Float32Array(maxTrail * 3);
+    this.trailCount = 0;
     this.trailGeo = new THREE.BufferGeometry();
-    this.trailPos = new Float32Array(20 * 3);
-    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3));
-    this.trail = new THREE.Line(this.trailGeo, new THREE.LineBasicMaterial({
-      color: astra?.color ?? 0xffe0a0, transparent: true, opacity: astra ? 0.9 : 0.4,
-      blending: THREE.AdditiveBlending,
-    }));
+    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailArr, 3).setUsage(THREE.DynamicDrawUsage));
+    this.trailGeo.setDrawRange(0, 0);
+    const trailColor = astra ? new THREE.Color(color) : (fromBoss ? new THREE.Color(0xff8a3a) : new THREE.Color(0xffe6b0));
+    this.trailColor = trailColor;
+    this.trailMat = new THREE.LineBasicMaterial({
+      color: trailColor, transparent: true, opacity: astra ? 1.0 : (fromBoss ? 0.7 : 0.4),
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.trail = new THREE.Line(this.trailGeo, this.trailMat);
     this.trail.frustumCulled = false;
     scene.add(this.trail);
+    this.trailPts = [];
   }
 
   update(dt) {
     if (this.dead) return;
+    this.age += dt;
+    if (this.homing && this.homeTarget) {
+      // Nagastra: the serpent turns in flight and hunts its mark
+      const dx = this.homeTarget.x - this.pos.x, dy = this.homeTarget.y - this.pos.y, dz = this.homeTarget.z - this.pos.z;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const turn = Math.min(1, dt * (2.8 + this.age * 1.6));
+      const sp = this.vel.length() || this.speed;
+      // gentle weaving so the flight reads as a living serpent
+      const weave = Math.sin(this.age * 15) * 9 * Math.min(1, this.age * 2);
+      const px = -dz / len, py = 0, pz = dx / len;
+      const tx = (dx / len + px * 0.0) * sp, ty = (dy / len) * sp + weave * 0.4, tz = (dz / len) * sp;
+      this.vel.x += (tx + px * weave - this.vel.x) * turn;
+      this.vel.y += (ty - this.vel.y) * turn;
+      this.vel.z += (tz + pz * weave - this.vel.z) * turn;
+      this.vel.setLength(sp);
+    } else {
+      this.vel.y -= GRAVITY * (this.astra ? 0.25 : 0.6) * dt;
+    }
     this.prev.copy(this.pos);
-    this.vel.y -= GRAVITY * 0.55 * dt;
     this.pos.addScaledVector(this.vel, dt);
     this.life -= dt;
     this.mesh.position.copy(this.pos);
-    this.mesh.lookAt(this.pos.clone().add(this.vel));
+    this._tmp = this._tmp || new THREE.Vector3();
+    this._tmp.copy(this.pos).add(this.vel);
+    this.mesh.lookAt(this._tmp);
 
-    this.trailPts.unshift(this.pos.clone());
-    if (this.trailPts.length > 20) this.trailPts.pop();
-    for (let i = 0; i < 20; i++) {
-      const p = this.trailPts[Math.min(i, this.trailPts.length - 1)];
-      if (!p) break;
-      const fade = 1 - i / 20;
-      this.trailPos[i * 3] = p.x + (Math.random() - 0.5) * 0.02 * fade;
-      this.trailPos[i * 3 + 1] = p.y + (Math.random() - 0.5) * 0.02 * fade;
-      this.trailPos[i * 3 + 2] = p.z + (Math.random() - 0.5) * 0.02 * fade;
+    // flight embers / motes
+    if (this.fx && (this.astra || this.fromBoss)) {
+      this._sparkAcc += dt;
+      if (this._sparkAcc > 0.028) {
+        this._sparkAcc = 0;
+        if (!this._sparkCol) this._sparkCol = this.astra ? (this.astra.color2 ?? 0xffffff) : 0xffb060;
+        this.fx.sparkBurst(this.pos, {
+          count: this.astra ? 2 : 1, color: this._sparkCol, speed: 0.8,
+          up: 0, size: this.astra ? 0.7 : 0.5, life: this.astra ? 0.6 : 0.4, gravity: -0.6,
+          spread: 0.5, drag: 2,
+        });
+      }
     }
-    this.trailGeo.attributes.position.needsUpdate = true;
-    if (this.light) this.light.intensity = 8 * Math.min(1, this.life);
 
-    if (this.life <= 0 || this.pos.y < -2) this.kill();
+    // trail points
+    this.trailPts.unshift(this.pos.clone());
+    if (this.trailPts.length > this.maxTrail) this.trailPts.pop();
+    for (let i = 0; i < this.trailPts.length; i++) {
+      this.trailArr[i * 3] = this.trailPts[i].x;
+      this.trailArr[i * 3 + 1] = this.trailPts[i].y;
+      this.trailArr[i * 3 + 2] = this.trailPts[i].z;
+    }
+    this.trailGeo.setDrawRange(0, this.trailPts.length);
+    this.trailGeo.attributes.position.needsUpdate = true;
+
+    if (this.light) this.light.intensity = (this.astra ? 34 : 7) * Math.min(1, this.life * 2);
+    if (this.life <= 0 || this.pos.y < -3) this.kill();
   }
 
   kill() {
     if (this.dead) return;
     this.dead = true;
     this.scene.remove(this.mesh, this.trail);
-    this.mesh.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
-    this.trail.geometry.dispose(); this.trail.material.dispose();
+    this.mesh.traverse((o) => {
+      if (o.isMesh && o.material && o.material !== _shaftMat && o.material !== _headMat && o.material !== _fletchMat && o.material !== _fletchRed && o.material !== _nockMat) {
+        o.material.dispose?.();
+      }
+    });
+    this.trailGeo.dispose();
+    this.trailMat.dispose();
+    if (this.extraGlowMats) for (const m of this.extraGlowMats) m.dispose();
   }
 }
 
-/** Manage the arrow pool: creation, updates, collision against targets + world. */
 export class ArrowSystem {
   constructor(scene, { env, boss, player, fx, audio, onBossHit, onPlayerHit } = {}) {
     this.scene = scene; this.env = env; this.boss = boss; this.player = player;
@@ -110,52 +237,82 @@ export class ArrowSystem {
   }
 
   spawn(opts) {
-    const a = new Arrow(this.scene, opts);
+    const a = new Arrow(this.scene, { fx: this.fx, ...opts });
     (opts.fromBoss ? this.bossArrows : this.arrows).push(a);
     return a;
   }
 
+  _groundAt(x, z) {
+    return this.env?.heightAt ? this.env.heightAt(x, z) : 0;
+  }
+
   update(dt) {
-    for (const list of [this.arrows, this.bossArrows]) {
+    const all = [this.arrows, this.bossArrows];
+    for (const list of all) {
+      const isBossArrow = list === this.bossArrows;
       for (const a of list) {
+        if (a.dead) continue;
+        // homing arrows chase the living boss
+        if (a.homing && this.boss && !this.boss.dead) {
+          const cy = this.boss.phase === 3 ? 1.4 : 2.5;
+          a.homeTarget.set(this.boss.pos.x, cy, this.boss.pos.z);
+        }
         a.update(dt);
         if (a.dead) continue;
-        // collision with ground
-        const gh = this.env ? groundY(this.env, a.pos.x, a.pos.z) : 0;
-        if (a.pos.y <= gh + 0.05) {
-          this.fx?.impact('ground', a.pos.clone(), a);
-          this.audio?.sfx('hitGround');
+
+        // ground
+        const gh = this._groundAt(a.pos.x, a.pos.z);
+        if (a.pos.y <= gh + 0.06) {
+          const p = a.pos.clone(); p.y = gh + 0.04;
+          if (a.astra) {
+            this.fx?.impact('fire', p, a, { scale: 1.6 });
+            this.fx?.astraBurst(p, a.astra, { scale: 0.8 });
+          } else {
+            this.fx?.impact(isBossArrow ? 'fire' : 'ground', p, a);
+          }
+          this.audio?.sfx?.('hitGround');
           a.kill();
           continue;
         }
-        // boss hit by player's arrows
-        if (list === this.arrows && this.boss && !this.boss.dead) {
-          const bp = this.boss.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
-          if (a.pos.distanceTo(bp) < 1.0) {
-            this.fx?.impact('armor', a.pos.clone(), a);
-            this.audio?.sfx('hitArmor');
+
+        // boss hit by player arrows
+        if (!isBossArrow && this.boss && !this.boss.dead) {
+          const chestY = this.boss.phase === 3 ? 1.4 : 2.5;
+          const dx = a.pos.x - this.boss.pos.x, dz = a.pos.z - this.boss.pos.z;
+          const horiz = Math.hypot(dx, dz);
+          const prevHoriz = Math.hypot(a.prev.x - this.boss.pos.x, a.prev.z - this.boss.pos.z);
+          if (horiz < 1.35 && a.pos.y > chestY - 1.5 && a.pos.y < chestY + 1.7) {
+            this.fx?.impact('armor', a.pos.clone(), a, { scale: a.astra ? 1.8 : 1 });
+            if (a.astra) this.fx?.astraBurst(a.pos.clone(), a.astra, { scale: 0.85 });
+            this.audio?.sfx?.('hitArmor');
             this.onBossHit(a);
             a.kill();
             continue;
           }
         }
-        // player hit by boss arrows
-        if (list === this.bossArrows && this.player && !this.player.dead) {
-          const pp = this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
-          if (a.pos.distanceTo(pp) < 0.6) {
-            this.audio?.sfx('hitFlesh');
+
+        // player hit by boss arrows (flame arrows from the boss list)
+        if (isBossArrow && this.player && !this.player.dead) {
+          const px = a.pos.x - this.player.pos.x;
+          const py = a.pos.y - (this.player.pos.y - 0.25);
+          const pz = a.pos.z - this.player.pos.z;
+          if (px * px + py * py + pz * pz < 0.85 * 0.85) {
             this.onPlayerHit(a);
             a.kill();
             continue;
           }
         }
-        // trees / shrine / banners: treat as obstacles at some distance
-        if (this.env) {
+
+        // shrine
+        if (this.env?.shrinePos) {
           const sp = this.env.shrinePos;
-          if (sp && a.pos.distanceTo(sp.clone().add(new THREE.Vector3(0, 2, 0))) < 4.5) {
-            this.fx?.impact('stone', a.pos.clone(), a);
-            this.audio?.sfx('hitGround');
-            a.kill();
+          if (Math.hypot(a.pos.x - sp.x, a.pos.z - sp.z) < 4.2 && a.pos.y < 7 && a.pos.z < sp.z + 5.5) {
+            if (Math.hypot(a.prev.x - sp.x, a.prev.z - sp.z) >= 4.2 || a.prev.z >= sp.z + 5.2) {
+              this.fx?.impact('stone', a.pos.clone(), a);
+              this.audio?.sfx?.('hitGround');
+              a.kill();
+              continue;
+            }
           }
         }
       }
@@ -168,14 +325,4 @@ export class ArrowSystem {
     for (const a of [...this.arrows, ...this.bossArrows]) a.kill();
     this.arrows = []; this.bossArrows = [];
   }
-}
-
-function groundY(env, x, z) {
-  return env.ground ? sampleGround(env, x, z) : 0;
-}
-
-function sampleGround(env, x, z) {
-  // approximate height by raycasting downward against terrain mesh is costly;
-  // instead reuse the analytic height function exported by the environment.
-  return env.heightAt ? env.heightAt(x, z) : 0;
 }
