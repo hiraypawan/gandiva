@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en" data-colour="#ff9a3c">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hyperion, the Sun That Walks: the first boss in Small Magic</title>
+<meta name="description" content="The boss fight in Small Magic: Hyperion, a giant of cracked black rock with a sun for a head. How to find him, the nine spells you fight him with, what he does, and how to get out of the way.">
+<link rel="canonical" href="https://smallmagic.gg/boss/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Small Magic">
+<meta property="og:title" content="Hyperion, the Sun That Walks: the first boss in Small Magic">
+<meta property="og:description" content="The boss fight in Small Magic: Hyperion, a giant of cracked black rock with a sun for a head. How to find him, the nine spells you fight him with, what he does, and how to get out of the way.">
+<meta property="og:url" content="https://smallmagic.gg/boss/">
+<meta property="og:image" content="https://smallmagic.gg/assets/img/hyperion-og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Small Magic","item":"https://smallmagic.gg/"},{"@type":"ListItem","position":2,"name":"The boss","item":"https://smallmagic.gg/boss/"}]}</script>
+<meta name="theme-color" content="#0e0b1c">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/assets/fonts/pagella-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body class="sub-page">
+<canvas id="air" aria-hidden="true"></canvas>
+
+<header id="top" class="on always">
+  <a class="mark" href="/" aria-label="Small Magic, to its first page"><img src="/assets/medals/11.webp" alt="" width="34" height="34"><span>Small Magic</span></a>
+  <nav aria-label="The site">
+    <a href="/spells/">Spells</a>
+    <a href="/how-to-play/">How to play</a>
+    <a href="/faq/">Questions</a>
+    <a href="/updates/">Updates</a>
+    <a href="/boss/">The boss</a>
+  </nav>
+  <a class="play small" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener">Play free</a>
+</header>
+
+<main class="how-page boss-page">
+  <nav class="crumbs" aria-label="Where this is"><a href="/">Small Magic</a><i aria-hidden="true">&rsaquo;</i><span>The boss</span></nav>
+  <header class="boss-hero">
+    <img src="/assets/img/hyperion-1920.webp" srcset="/assets/img/hyperion-1100.webp 1100w, /assets/img/hyperion-1920.webp 1920w" sizes="(max-width: 1340px) 92vw, 1240px" width="1920" height="1080" alt="A wizard with a staff stands in the meadow by a cottage. On the hill ahead stands Hyperion, a giant of cracked black rock with a sun for a head" fetchpriority="high">
+    <div class="say">
+      <p class="over hot">The first boss &middot; out now</p>
+      <h1>Hyperion<i>, </i><span>the Sun That Walks</span></h1>
+      <p class="sub">A giant of cracked black rock with a sun for a head. He gets faster as he loses life.</p>
+      <p class="go"><a class="play" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener"><span>Fight him</span></a></p>
+    </div>
+  </header>
+
+  <section class="rises find">
+    <div>
+      <h2>How to find him</h2>
+      <p>Pick <b>Boss fights</b> at the top of the menu, and choose his card. Under the cards is how hard it is to be: <b>Easy</b>, <b>Normal</b> or <b>Hard</b>. Hard is the fight as it was made. On the other two his blows take less from you and yours take more from him; what he does, and when, is the same.</p>
+      <p>Beat him and your best time is kept on his card, one for each of the three.</p>
+      <p>On slower machines the fight picks a lighter picture for itself, and leaves the buildings out.</p>
+      <p>He has his own music. Turn the sound up.</p>
+      <p>Three more cards are sealed.</p>
+    </div>
+    <div class="seals" aria-hidden="true">
+      <span class="his"><img src="/assets/img/boss-card.webp" alt="" width="640" height="960" loading="lazy"><b>Hyperion</b></span>
+      <span class="sealed"><img src="/assets/img/boss-sealed.webp" alt="" width="360" height="540" loading="lazy"><i>?</i></span>
+      <span class="sealed"><img src="/assets/img/boss-sealed.webp" alt="" width="360" height="540" loading="lazy"><i>?</i></span>
+      <span class="sealed"><img src="/assets/img/boss-sealed.webp" alt="" width="360" height="540" loading="lazy"><i>?</i></span>
+    </div>
+  </section>
+
+  <section class="rises">
+    <h2>What you fight with</h2>
+    <p>Nine spells, and no others. These are the keys they start on; the book of spells (<kbd>Tab</kbd>) puts them on the keys you like, and that is kept.</p>
+    <ol class="kit9">
+      <li style="--c:#fff1c9"><kbd>1</kbd><img src="/assets/medals/9.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/cleave/">Cleave</a></h3><p>A line drawn across the view. Everything it crosses comes apart along it, the hill too.</p><p class="cast">Click to stop time, drag up to three lines, tap to cut.</p></div></li>
+      <li style="--c:#c9a8ff"><kbd>2</kbd><img src="/assets/medals/16.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/constellation/">Constellation</a></h3><p>Circles written in the air, and from each a shot that turns after what it was aimed at.</p><p class="cast">Hold and draw circles, let go to fire.</p></div></li>
+      <li style="--c:#ff3b2f"><kbd>3</kbd><img src="/assets/medals/17.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/vermilion/">Vermilion</a></h3><p>A small red light for each press, eleven before a short wait. It goes after them.</p><p class="cast">Press, and press again.</p></div></li>
+      <li style="--c:#3a9cff"><kbd>4</kbd><img src="/assets/medals/15.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/zeus-spear/">Zeus's Spear</a></h3><p>A spear of lightning, grown over your head and thrown. It plants itself where it lands; then the sky comes down it, with far more than was called for.</p><p class="cast">Hold to grow the spear; let go to throw it where you look. The longer held, the worse it is.</p></div></li>
+      <li style="--c:#ffb42a"><kbd>5</kbd><img src="/assets/medals/11.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/zenith/">Zenith</a></h3><p>A sun made over the staff. It carries you up into the sky under it, and is thrown at where you look.</p><p class="cast">Hold, and it lifts you; look where it should go; let go to throw it.</p></div></li>
+      <li style="--c:#ff3b3b"><kbd>6</kbd><img src="/assets/medals/13.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/shrine/">Shrine</a></h3><p>A dome of dark red closes over everything near, and all that stands in it is cut, over and over.</p><p class="cast">Hold, then press 1 for the slow one, 2 for the fast.</p></div></li>
+      <li style="--c:#ff3d3d"><kbd>7</kbd><img src="/assets/medals/14.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/gaze/">Gaze</a></h3><p>A pair of great eyes opens over a place. What stands under them is pressed down, a storey to a beat, and the ground with it.</p><p class="cast">Hold, and they open where you point; let go, and they shut. A quick press is one blow.</p></div></li>
+      <li style="--c:#ff4a1c"><kbd>8</kbd><img src="/assets/medals/5.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/explosion/">Explosion</a></h3><p>Circles gather in the sky over a place, and then nothing is left standing there.</p><p class="cast">Hold until it goes; let go sooner and it comes to nothing.</p></div></li>
+      <li style="--c:#ffd98a"><kbd>9</kbd><img src="/assets/medals/8.webp" alt="" width="64" height="64" loading="lazy"><div><h3><a href="/spells/time/">Time</a></h3><p>Everything stops where it is, and you walk on. Wound back, what was broken mends.</p><p class="cast">Press to stop it, hold to wind it back, press again to let it go.</p></div></li>
+    </ol>
+    <p>Constellation and Vermilion are in the sandbox's book too, since version 2.9.15. Under the <a href="/spells/gaze/">Gaze</a> he slows.</p>
+  </section>
+
+  <section class="rises">
+    <h2>Getting out of the way</h2>
+    <p>You carry six dashes, and they come back. In the air, jump again and you dash upward.</p>
+    <div class="tablewrap"><table class="keys-table">
+        <thead><tr><th scope="col">To</th><th scope="col">Keyboard and mouse</th><th scope="col">Controller</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Move, look</th><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>, mouse</td><td>Left stick, right stick</td></tr>
+          <tr><th scope="row">Dash</th><td><kbd>Shift</kbd></td><td>Right button of the four</td></tr>
+          <tr><th scope="row">Sprint</th><td>Keep <kbd>Shift</kbd> held</td><td>Press the left stick</td></tr>
+          <tr><th scope="row">Jump; in the air, dash up</th><td><kbd>Space</kbd></td><td>Bottom button</td></tr>
+          <tr><th scope="row">Drop, in the air</th><td><kbd>Q</kbd></td><td>Press the left stick</td></tr>
+          <tr><th scope="row">Cast (hold for more)</th><td>Left mouse button</td><td>Right trigger</td></tr>
+          <tr><th scope="row">Change spell</th><td><kbd>1</kbd> to <kbd>9</kbd>, or the wheel</td><td>The shoulder buttons</td></tr>
+          <tr><th scope="row">Open the book of spells</th><td><kbd>Tab</kbd></td><td>Press the touchpad (View on an Xbox pad)</td></tr>
+        </tbody>
+      </table></div>
+    <p>The meadow cannot be put back in the middle of a fight. Try again, when you fall, begins it with every spell ready.</p>
+  </section>
+
+  <section class="rises does" id="moves">
+    <h2>What he does</h2>
+    <p>Six things. Go through them one at a time.</p>
+    <div class="mv" data-moves>
+      <div class="mv-film">
+        <video muted loop playsinline preload="none" poster="/assets/img/move-swipe.webp" data-src="/assets/clips/move-swipe.mp4" aria-label="Hyperion brings his fist down on the meadow, and a ring runs out from it"></video>
+        <button type="button" class="mv-step prev" aria-label="The move before"><span aria-hidden="true">&lsaquo;</span></button>
+        <button type="button" class="mv-step next" aria-label="The next move"><span aria-hidden="true">&rsaquo;</span></button>
+        <p class="mv-count" aria-hidden="true"><b>1</b> of 6</p>
+      </div>
+      <div class="mv-tabs" role="tablist" aria-label="His moves">
+        <button type="button" role="tab" id="tab-swipe" aria-controls="move-swipe" aria-selected="true" data-key="swipe" data-alt="Hyperion brings his fist down on the meadow, and a ring runs out from it"><img src="/assets/img/move-swipe-s.webp" alt="" width="320" height="180" loading="lazy"><span><i>1</i>His fist</span></button>
+        <button type="button" role="tab" id="tab-run" aria-controls="move-run" aria-selected="false" data-key="run" data-alt="Hyperion runs across the meadow at the wizard and swipes as he arrives"><img src="/assets/img/move-run-s.webp" alt="" width="320" height="180" loading="lazy"><span><i>2</i>The run</span></button>
+        <button type="button" role="tab" id="tab-crack" aria-controls="move-crack" aria-selected="false" data-key="crack" data-alt="Hyperion drives his fist into the ground, and a burning crack runs out across the meadow"><img src="/assets/img/move-crack-s.webp" alt="" width="320" height="180" loading="lazy"><span><i>3</i>The crack</span></button>
+        <button type="button" role="tab" id="tab-clap" aria-controls="move-clap" aria-selected="false" data-key="clap" data-alt="Hyperion draws his sun down into his hands and claps them, and the blast goes out before him"><img src="/assets/img/move-clap-s.webp" alt="" width="320" height="180" loading="lazy"><span><i>4</i>The clap</span></button>
+        <button type="button" role="tab" id="tab-throw" aria-controls="move-throw" aria-selected="false" data-key="throw" data-alt="Hyperion takes the sun off his neck and throws it; it bursts, rolls on burning, and goes off"><img src="/assets/img/move-throw-s.webp" alt="" width="320" height="180" loading="lazy"><span><i>5</i>The thrown sun</span></button>
+        <button type="button" role="tab" id="tab-nova" aria-controls="move-nova" aria-selected="false" data-key="nova" data-alt="Hyperion rises off the ground and holds his sun up; it swells, turns to a black hole, and goes off"><img src="/assets/img/move-nova-s.webp" alt="" width="320" height="180" loading="lazy"><span><i>6</i>His last</span></button>
+      </div>
+      <div class="mv-panels">
+        <article id="move-swipe" role="tabpanel" aria-labelledby="tab-swipe">
+          <p class="over hot">When you are in his reach</p>
+          <h3>His fist</h3>
+          <p>He comes on until you are where his fist will land, raises it while he turns to you, and brings it down. A ring runs out from it over the ground.</p>
+          <p class="answer"><b>Your answer</b>He stops turning a moment before it falls: go then. Under the fist is worst. Be in the air as the ring passes, with a jump or a dash. Then he stands a while, and that is your opening.</p>
+        </article>
+        <article id="move-run" role="tabpanel" aria-labelledby="tab-run">
+          <p class="over hot">When you stand far off</p>
+          <h3>The run</h3>
+          <p>He runs at you, far faster than he walks, and swipes as he arrives without stopping.</p>
+          <p class="answer"><b>Your answer</b>He turns slowly at a run. Dash across his path, not away down it.</p>
+        </article>
+        <article id="move-crack" role="tabpanel" aria-labelledby="tab-crack">
+          <p class="over hot">When you keep out of his reach</p>
+          <h3>The crack</h3>
+          <p>He drives his fist into the ground. A crack runs out toward where you stood and bursts along its length, and he hurries after it.</p>
+          <p class="answer"><b>Your answer</b>It goes to where you were when he struck. Do not still be there.</p>
+        </article>
+        <article id="move-clap" role="tabpanel" aria-labelledby="tab-clap">
+          <p class="over hot">From a way off</p>
+          <h3>The clap</h3>
+          <p>He draws his sun down into his hands and claps them. The blast goes out in a wide fan before him, a long way, and throws you into the air.</p>
+          <p class="answer"><b>Your answer</b>He stops turning just before his hands meet. Get out of the fan: round to his side, or behind him.</p>
+        </article>
+        <article id="move-throw" role="tabpanel" aria-labelledby="tab-throw">
+          <p class="over hot">From far off</p>
+          <h3>The thrown sun</h3>
+          <p>He takes the sun off his neck and throws it. It bursts where it lands, lies a moment, then rolls after you, burning the grass, and goes off.</p>
+          <p class="answer"><b>Your answer</b><a href="/spells/cleave/">Cleave</a> cuts it out of the air, and he has to grow another. While it is off his neck he is dark, and has no eye for you.</p>
+        </article>
+        <article id="move-nova" role="tabpanel" aria-labelledby="tab-nova" class="final">
+          <p class="over hot">Once, at a quarter of his life</p>
+          <h3>His last</h3>
+          <p>He rises off the ground and holds his sun up. It lives a star's whole life in his hands, and ends as a black hole that pulls you in. Then he lets it go.</p>
+          <p class="answer"><b>Your answer</b>Get away while it grows. The nearer you are when he lets go, the more it takes.</p>
+        </article>
+      </div>
+    </div>
+    <p class="quickens"><b>And he quickens.</b> All of it gets faster as his life goes: his walk, his blows, and how little he rests between them. More and more he strings them together, too: fist, fist and the crack; the crack into the clap; the clap into the thrown sun.</p>
+  </section>
+
+  <section class="rises">
+    <h2>Before him</h2>
+    <p>The wizard saw it coming. <a href="/#boss">His notes from the days before</a> are on the first page, and every version of the fight is on <a href="/updates/">Updates</a>.</p>
+  </section>
+</main>
+
+<section class="end soft">
+  <div class="last">
+    <h2>Pick up the staff.</h2>
+    <a class="play" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener"><span>Play free</span></a>
+    <p class="fine">The meadow will be there when you get back.</p>
+  </div>
+  <footer>
+    <span>Small Magic &copy; 2026 blendi</span>
+    <nav aria-label="The site"><a href="/">Small Magic</a><a href="/spells/">Spells</a><a href="/how-to-play/">How to play</a><a href="/boss/">The boss</a><a href="/faq/">Questions</a><a href="/updates/">Updates</a><a href="https://patch.gg/games/blendi/small-magic" target="_blank" rel="noopener">The game's page on Patch</a></nav>
+  </footer>
+</section>
+
+<script type="module" src="/page.js"></script>
+</body>
+</html>

@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- build:meta -->
+<title>Small Magic Game – Play Free Online</title>
+<meta name="description" content="The official site of Small Magic, a free 3D wizard game you play in your browser: eighteen spells, a hamlet that comes apart stone by stone, a duel against another wizard, and a boss with a sun for a head.">
+<link rel="canonical" href="https://smallmagic.gg/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Small Magic">
+<meta property="og:title" content="Small Magic Game – Play Free Online">
+<meta property="og:description" content="The official site of Small Magic, a free 3D wizard game you play in your browser: eighteen spells, a hamlet that comes apart stone by stone, a duel against another wizard, and a boss with a sun for a head.">
+<meta property="og:url" content="https://smallmagic.gg/">
+<meta property="og:image" content="https://smallmagic.gg/assets/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Small Magic","alternateName":"Small Magic Game","description":"Staff magic in a painted meadow, free in your browser: a sandbox of eighteen spells, a duel of one wizard against one, and a boss fight against Hyperion, the Sun That Walks.","genre":["Action","Sandbox"],"gamePlatform":"Web browser","playMode":["SinglePlayer","MultiPlayer"],"applicationCategory":"Game","operatingSystem":"Any","image":"https://smallmagic.gg/assets/img/og.jpg","author":{"@type":"Person","name":"blendi"},"publisher":{"@type":"Organization","name":"Patch","url":"https://patch.gg"},"url":"https://smallmagic.gg/","sameAs":["https://patch.gg/games/blendi/small-magic"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Small Magic","alternateName":"Small Magic Game","url":"https://smallmagic.gg/"}</script>
+<!-- /build:meta -->
+<meta name="theme-color" content="#0e0b1c">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/assets/fonts/pagella-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<canvas id="air" aria-hidden="true"></canvas>
+
+<header id="top">
+  <a class="mark" href="#meadow" aria-label="Small Magic, to the top"><img src="/assets/medals/11.webp" alt="" width="34" height="34"><span>Small Magic</span></a>
+  <nav aria-label="On this page">
+    <a href="#book">Spells</a>
+    <a href="#ways">Sandbox &amp; duel</a>
+    <a href="/how-to-play/">How to play</a>
+    <a href="#boss">The boss</a>
+  </nav>
+  <a class="play small" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener">Play free</a>
+</header>
+
+<main>
+<!-- ============ the meadow ============ -->
+<section id="meadow" class="meadow">
+  <div class="sky">
+    <picture>
+      <source media="(max-width: 900px) and (orientation: portrait)" srcset="/assets/img/top-tall.webp">
+      <img id="still" src="/assets/img/top-1600.webp" srcset="/assets/img/top-1600.webp 1600w, /assets/img/top-2560.webp 2560w" sizes="100vw" alt="An old wizard raises his staff in a meadow in flower, and circles of runes gather in the sky beside a great stone tower" fetchpriority="high">
+    </picture>
+    <video id="loop" muted loop playsinline preload="none" poster="" aria-hidden="true"></video>
+    <div class="veil"></div>
+  </div>
+  <div class="front">
+    <h1 class="over">Small Magic Game – Play Free Online</h1>
+    <p class="name" aria-hidden="true"><span class="t1">Small</span> <span class="t2">Magic</span></p>
+    <p class="line">Staff magic in a painted meadow.</p>
+    <div class="acts">
+      <a class="play" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener"><span>Play free</span></a>
+      <a class="quiet" href="#book">Open the book of spells</a>
+    </div>
+    <p class="fine">Nothing to install &middot; keyboard and mouse, or a controller</p>
+  </div>
+  <a class="down" href="#book" aria-label="Down to the book of spells"><span></span></a>
+</section>
+
+<!-- ============ the book of spells ============ -->
+<section id="book" class="bookroom">
+  <div class="head">
+    <p class="over">The book of spells</p>
+    <h2><!-- build:count -->
+Eighteen, so far.
+<!-- /build:count --></h2>
+    <p class="sub">It is his notebook. He made every one of these, and he cannot leave a page alone.</p>
+  </div>
+  <div id="row" class="row" role="tablist" aria-label="The spells">
+    <!-- build:row -->
+    <a role="tab" aria-selected="false" aria-label="Fire" data-name="Fire" style="--c:#ff7a1c" href="/spells/fire/"><img src="/assets/medals/1.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Frost" data-name="Frost" style="--c:#9fe6ff" href="/spells/frost/"><img src="/assets/medals/2.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Wind" data-name="Wind" style="--c:#dffff0" href="/spells/wind/"><img src="/assets/medals/3.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Growth" data-name="Growth" style="--c:#7dff5a" href="/spells/growth/"><img src="/assets/medals/4.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Explosion" data-name="Explosion" style="--c:#ff4a1c" href="/spells/explosion/"><img src="/assets/medals/5.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Singularity" data-name="Singularity" style="--c:#a06bff" href="/spells/singularity/"><img src="/assets/medals/6.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Tornado" data-name="Tornado" style="--c:#8fe0e4" href="/spells/tornado/"><img src="/assets/medals/7.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Time" data-name="Time" style="--c:#ffd98a" href="/spells/time/"><img src="/assets/medals/8.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Cleave" data-name="Cleave" style="--c:#fff1c9" href="/spells/cleave/"><img src="/assets/medals/9.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Gather" data-name="Gather" style="--c:#f1e6c8" href="/spells/gather/"><img src="/assets/medals/10.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="true" aria-label="Zenith" data-name="Zenith" style="--c:#ffb42a" href="/spells/zenith/"><img src="/assets/medals/11.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Doom" data-name="Doom" style="--c:#e8262a" href="/spells/doom/"><img src="/assets/medals/12.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Shrine" data-name="Shrine" style="--c:#ff3b3b" href="/spells/shrine/"><img src="/assets/medals/13.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Gaze" data-name="Gaze" style="--c:#ff3d3d" href="/spells/gaze/"><img src="/assets/medals/14.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Zeus's Spear" data-name="Zeus's Spear" style="--c:#3a9cff" href="/spells/zeus-spear/"><img src="/assets/medals/15.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Constellation" data-name="Constellation" style="--c:#c9a8ff" href="/spells/constellation/"><img src="/assets/medals/16.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Vermilion" data-name="Vermilion" style="--c:#ff3b2f" href="/spells/vermilion/"><img src="/assets/medals/17.webp" alt="" width="256" height="256" loading="lazy"></a>
+    <a role="tab" aria-selected="false" aria-label="Nadir" data-name="Nadir" style="--c:#9fd6ff" href="/spells/nadir/"><img src="/assets/medals/18.webp" alt="" width="256" height="256" loading="lazy"></a>
+<!-- /build:row -->
+  </div>
+  <div class="spread" id="spread">
+    <article class="leaf left" id="leafL" aria-live="polite"><!-- build:left -->
+<div class="in" style="--c:#ffb42a">
+      <h3 class="name">Zenith</h3>
+      <img class="medal" src="/assets/medals/11.webp" alt="">
+      <p class="tried"><s>Small Sun</s><i>it was not.</i><s>Noon</s><i>NO.</i></p>
+      <div class="flow">
+        <p class="says">A sun made over the staff. It carries you up into the sky under it, and is thrown at where you look.</p>
+        <p class="how"><b>How it is cast</b>Hold, and it lifts you; look where it should go; let go to throw it. <span class="then">then mind the landing.</span></p>
+        <figure class="clip"><video muted loop playsinline preload="none" poster="/assets/clips/zenith.jpg" data-src="/assets/clips/zenith.mp4" aria-label="Zenith, cast in the meadow"></video></figure>
+      </div>
+    </div>
+<!-- /build:left --></article>
+    <article class="leaf right" id="leafR"><!-- build:right -->
+<div class="in" style="--c:#ffb42a">
+      <img class="study" src="/assets/book/study-zenith.webp" alt="His drawing of Zenith">
+      <p class="side">note to self: let go BEFORE the clouds.</p>
+      <div class="flow">
+        <p class="warn">do NOT look down.</p>
+        <p class="after">(I looked down.)</p>
+        <p class="red">it carries you UP. nobody wrote how you get down.</p>
+        <p class="count">good landings: <b>2</b> </p>
+        <p class="gold">warm. keep your hat on. no. take it off.</p>
+      </div>
+      <div class="foot"><img src="/assets/book/doodle-wizard.webp" alt=""><span>me, coming down.</span></div>
+    </div>
+<!-- /build:right --></article>
+  </div>
+  <p class="keys"><kbd>1</kbd> to <kbd>9</kbd> take a spell up &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> turn the page</p>
+  <p class="own"><a id="own" class="quiet" href="/spells/zenith/">Zenith has a page of its own</a></p>
+  <ul class="every" aria-label="Every spell's own page">
+    <!-- build:index -->
+    <li><a href="/spells/fire/">Fire</a></li>
+    <li><a href="/spells/frost/">Frost</a></li>
+    <li><a href="/spells/wind/">Wind</a></li>
+    <li><a href="/spells/growth/">Growth</a></li>
+    <li><a href="/spells/explosion/">Explosion</a></li>
+    <li><a href="/spells/singularity/">Singularity</a></li>
+    <li><a href="/spells/tornado/">Tornado</a></li>
+    <li><a href="/spells/time/">Time</a></li>
+    <li><a href="/spells/cleave/">Cleave</a></li>
+    <li><a href="/spells/gather/">Gather</a></li>
+    <li><a href="/spells/zenith/">Zenith</a></li>
+    <li><a href="/spells/doom/">Doom</a></li>
+    <li><a href="/spells/shrine/">Shrine</a></li>
+    <li><a href="/spells/gaze/">Gaze</a></li>
+    <li><a href="/spells/zeus-spear/">Zeus's Spear</a></li>
+    <li><a href="/spells/constellation/">Constellation</a></li>
+    <li><a href="/spells/vermilion/">Vermilion</a></li>
+    <li><a href="/spells/nadir/">Nadir</a></li>
+<!-- /build:index -->
+  </ul>
+</section>
+
+<!-- ============ two ways ============ -->
+<section id="ways" class="ways">
+  <div class="head">
+    <p class="over">Three ways to hold a staff</p>
+    <h2>A quiet meadow, a wizard who wants you gone, and a sun that walks.</h2>
+  </div>
+  <div class="pair">
+    <article class="way sandbox">
+      <div class="pic"><video id="waySandbox" muted loop playsinline preload="none" poster="/assets/img/meadow-1280.webp"></video></div>
+      <div class="txt">
+        <p class="over">Alone &middot; no timer</p>
+        <h3>The sandbox</h3>
+        <p>A keep, a cottage, a windmill and an old abbey, a stream and a hill. Every one of them comes apart stone by stone, and the ground breaks with them: a crater that stones roll into, a ravine where the Cleave met the grass, a hilltop that slides away whole.</p>
+        <p class="hand">R puts it all back.</p>
+      </div>
+    </article>
+    <article class="way duel">
+      <div class="pic"><img src="/assets/img/cover-1920.webp" srcset="/assets/img/cover-800.webp 800w, /assets/img/cover-1920.webp 1920w" sizes="(max-width: 900px) 100vw, 50vw" alt="Two old wizards duel in the meadow: one hurls lightning at his rival, who braces behind a wall of stone" loading="lazy"></div>
+      <div class="txt">
+        <p class="over">One against one &middot; first to three</p>
+        <h3>The duel</h3>
+        <p>Send a friend your link, take a quick match, or practise on a rival the game makes. Seven things to do with a staff, learned in a minute.</p>
+        <ul class="kit" aria-label="The duel's spells">
+          <li><img src="/assets/medals/lightning.webp" alt="" loading="lazy"><span>Lightning</span></li>
+          <li><img src="/assets/medals/1.webp" alt="" loading="lazy"><span>Fire</span></li>
+          <li><img src="/assets/medals/ward.webp" alt="" loading="lazy"><span>Ward</span></li>
+          <li><img src="/assets/medals/wall.webp" alt="" loading="lazy"><span>Wall of stone</span></li>
+          <li><img src="/assets/medals/5.webp" alt="" loading="lazy"><span>Explosion</span></li>
+          <li><img src="/assets/medals/2.webp" alt="" loading="lazy"><span>Frost</span></li>
+          <li><img src="/assets/medals/dash.webp" alt="" loading="lazy"><span>Dash</span></li>
+        </ul>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ============ what came over the hill ============ -->
+<section id="boss" class="soon">
+  <canvas id="heat" aria-hidden="true"></canvas>
+  <div class="inner">
+    <p class="over hot">The first boss &middot; out now</p>
+    <h2>The days got warmer.</h2>
+    <p class="sub">Something came over the hill, and it brought the noon with it.</p>
+    <div class="scrap" id="scrap">
+      <p class="warn">DO NOT LOOK AT IT.</p>
+      <p class="after">(I looked at it.)</p>
+      <p class="tally">suns in the sky: <b>2</b> <i>(was 1)</i></p>
+      <p class="ink">the hens will not come out.</p>
+      <p class="ink">two shadows at noon. I have only the one.</p>
+      <p class="blue">note to self: Frost will not be enough.</p>
+      <p class="gold">warm. too warm.</p>
+      <img class="tea" src="/assets/book/doodle-tea.webp" alt="" loading="lazy">
+      <p class="teaword" id="teaword">(that was not thunder.)</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Hyperion ============ -->
+<section id="hyperion" class="titan">
+  <div class="film">
+    <img src="/assets/img/boss-1920.webp" srcset="/assets/img/boss-1280.webp 1280w, /assets/img/boss-1920.webp 1920w" sizes="100vw" width="1920" height="1080" alt="Hyperion, a giant of cracked black rock with a sun for a head, walks down the hill into the hamlet" loading="lazy">
+    <video id="titanFilm" muted loop playsinline preload="none" aria-hidden="true"></video>
+    <div class="veil"></div>
+  </div>
+  <div class="say">
+    <p class="over hot">The Sun That Walks</p>
+    <h2>Hyperion</h2>
+    <p class="sub">A giant of cracked black rock with a sun for a head. He gets faster as he loses life.</p>
+    <div class="acts">
+      <a class="play" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener"><span>Fight him</span></a>
+      <a class="quiet" href="/boss/">How the fight goes</a>
+    </div>
+    <p class="fine">Nine spells &middot; easy, normal or hard &middot; your best time is kept on his card</p>
+  </div>
+</section>
+
+<!-- ============ the game, plainly ============ -->
+<div id="guide" class="how-page plain">
+  <div class="head">
+    <p class="over">The game, plainly</p>
+    <h2>Everything to know before you pick up the staff.</h2>
+  </div>
+
+  <section id="what">
+    <h2>What is Small Magic?</h2>
+    <p>Small Magic is a free 3D wizard game that plays in your web browser. There is nothing to download or install, and no account to make: press Play and the meadow loads. You are an old wizard with a staff, in a painted meadow with a hamlet in it, and every spell leaves its mark on the place.</p>
+    <p>There are four ways to play, all free. <b>The sandbox</b> is the meadow to yourself, with no timer. <b>Boss fights</b> put you against <a href="/boss/">Hyperion, the Sun That Walks</a>. <b>The duel</b> is one wizard against one. <b>Hand casting</b> is the sandbox with spells cast by your own hand, held up to a webcam.</p>
+  </section>
+
+  <section id="play">
+    <h2>How to play Small Magic</h2>
+    <p>Pick a way to play on the title. <a href="/how-to-play/">How to play</a> has every key for each.</p>
+
+    <h3>The sandbox</h3>
+    <p>A keep, a cottage, a windmill, an old abbey and a great tower, and every one comes apart stone by stone. The ground breaks with them: an <a href="/spells/explosion/">Explosion</a> leaves a crater, and the <a href="/spells/cleave/">Cleave</a> can take the top off the hill. Nine spells sit on keys <kbd>1</kbd> to <kbd>9</kbd> when you first play, and the rest wait in the book of spells (<kbd>Tab</kbd>). Another wizard practises nearby: land enough Constellation or Vermilion on him and he goes down for a few seconds. <kbd>R</kbd> puts everything back.</p>
+
+    <h3>The boss fight: Hyperion</h3>
+    <p>Choose Boss fights at the top of the title, then his card. Hyperion is a giant of cracked black rock with a sun for a head, and he gets faster as he loses life. Pick <b>Easy</b>, <b>Normal</b> or <b>Hard</b> under the cards: Hard is the fight as it was made, and on the other two his blows take less from you and yours take more from him. You fight him with nine spells, among them <a href="/spells/cleave/">Cleave</a>, <a href="/spells/zeus-spear/">Zeus's Spear</a> and <a href="/spells/zenith/">Zenith</a>, and six dashes that come back. Your best time is kept on his card, one for each difficulty. <a href="/boss/">How the fight goes</a> has his six moves and how to get out of the way.</p>
+
+    <h3>The duel: Play a friend, Quick match, Practise</h3>
+    <p>One wizard against one, and the first to win three rounds takes it. <b>Play a friend</b> gives you a link to send. <b>Quick match</b> finds whoever else is looking, and you can practise while you wait. <b>Practise</b> is a rival the game makes. The duel has its own seven things to do with a staff: lightning, fire, a ward, a wall of stone, an explosion, frost and a dash. <a href="/how-to-play/#duel">Their keys are here</a>.</p>
+
+    <h3>Hand casting, with a webcam</h3>
+    <p>New in version 2.10.0: the sandbox with five spells cast by a hand held up to your webcam, and no mouse button, number key or book. You still walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and look with the mouse.</p>
+    <p>Point, pinch and draw, then let go, for the <a href="/spells/cleave/">Cleave</a>. A fist by your head, tilted to aim and thrown, is <a href="/spells/zeus-spear/">Zeus's Spear</a>. A fist at your chest, opened, is the <a href="/spells/explosion/">Explosion</a>. An open hand by your head, thrown, is <a href="/spells/zenith/">Zenith</a>. A finger flicked from under your thumb is Vermilion. <kbd>Tab</kbd> shows a drawing of each move.</p>
+    <p>The camera is asked for only when you begin, and its picture stays on your computer: your hand is found there, and the picture is never sent.</p>
+  </section>
+
+  <section id="controls">
+    <h2>Small Magic controls: keyboard, mouse and controller</h2>
+    <p>Use a keyboard and mouse or a controller, and change whenever you like: the game shows the marks of whichever you touched last. These are the sandbox's.</p>
+    <div class="tablewrap"><table class="keys-table">
+      <thead><tr><th scope="col">To</th><th scope="col">Keyboard and mouse</th><th scope="col">Controller</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Move, look</th><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>, mouse</td><td>Left stick, right stick</td></tr>
+        <tr><th scope="row">Cast (hold for more)</th><td>Left mouse button</td><td>Right trigger</td></tr>
+        <tr><th scope="row">Change spell</th><td><kbd>1</kbd> to <kbd>9</kbd>, or the wheel</td><td>The shoulder buttons</td></tr>
+        <tr><th scope="row">The book of spells</th><td><kbd>Tab</kbd></td><td>Press the touchpad (View on an Xbox pad)</td></tr>
+        <tr><th scope="row">Jump</th><td><kbd>Space</kbd></td><td>Bottom button</td></tr>
+        <tr><th scope="row">Dash (upward with jump held)</th><td><kbd>Shift</kbd></td><td>Right button of the four</td></tr>
+        <tr><th scope="row">Sprint</th><td>Keep <kbd>Shift</kbd> held</td><td>Press the left stick</td></tr>
+        <tr><th scope="row">Put the meadow back</th><td><kbd>R</kbd></td><td>Hold the top button of the four</td></tr>
+        <tr><th scope="row">Pause</th><td><kbd>P</kbd> or <kbd>Esc</kbd></td><td>Start</td></tr>
+      </tbody>
+    </table></div>
+    <p>In the duel, the left button throws lightning when tapped and fire when held, the right button wards, <kbd>F</kbd> raises a wall, <kbd>Q</kbd> sets an explosion and <kbd>E</kbd> pours frost.</p>
+  </section>
+
+  <section id="spells">
+    <h2>Every spell in Small Magic</h2>
+    <p>The sandbox has <!-- build:all -->
+eighteen
+<!-- /build:all --> spells. Each has <a href="/spells/">a page here</a>, with a film of the spell being cast.</p>
+    <ul class="said">
+    <!-- build:said -->
+    <li style="--c:#ff7a1c"><b><a href="/spells/fire/">Fire</a></b><small>in the book</small><span>A bolt that bursts where it lands, and sets light to what will burn.</span></li>
+    <li style="--c:#9fe6ff"><b><a href="/spells/frost/">Frost</a></b><small>in the book</small><span>Cold that whitens the grass, puts out fire, and freezes water hard enough to walk on.</span></li>
+    <li style="--c:#dffff0"><b><a href="/spells/wind/">Wind</a></b><small>in the book</small><span>A gust that lays the grass flat, strips the leaves, and drives fire on.</span></li>
+    <li style="--c:#7dff5a"><b><a href="/spells/growth/">Growth</a></b><small>in the book</small><span>What was burnt or frozen comes back, and more: long grass, and flowers where there were none.</span></li>
+    <li style="--c:#ff4a1c"><b><a href="/spells/explosion/">Explosion</a></b><small>in the book</small><span>Circles gather in the sky over a place, and then nothing is left standing there.</span></li>
+    <li style="--c:#a06bff"><b><a href="/spells/singularity/">Singularity</a></b><small>in the book</small><span>A black hole, held open over a place. It takes in whatever is near, and throws it all out as it shuts.</span></li>
+    <li style="--c:#8fe0e4"><b><a href="/spells/tornado/">Tornado</a></b><small>key 5</small><span>A whirlwind called down over a place, and led about by where the staff points.</span></li>
+    <li style="--c:#ffd98a"><b><a href="/spells/time/">Time</a></b><small>key 6</small><span>Everything stops where it is, and you walk on. Wound back, what was broken mends.</span></li>
+    <li style="--c:#fff1c9"><b><a href="/spells/cleave/">Cleave</a></b><small>key 7</small><span>A line drawn across the view. Everything it crosses comes apart along it, the hill too.</span></li>
+    <li style="--c:#f1e6c8"><b><a href="/spells/gather/">Gather</a></b><small>key 8</small><span>A dark bead goes up before the sun, and the meadow goes up to it: stones, trees, the land. Then it falls.</span></li>
+    <li style="--c:#ffb42a"><b><a href="/spells/zenith/">Zenith</a></b><small>key 9</small><span>A sun made over the staff. It carries you up into the sky under it, and is thrown at where you look.</span></li>
+    <li style="--c:#e8262a"><b><a href="/spells/doom/">Doom</a></b><small>key 4</small><span>One word, said as if it were nothing. Then a hole opens in the sky and takes everything: the meadow, the other wizard, and you.</span></li>
+    <li style="--c:#ff3b3b"><b><a href="/spells/shrine/">Shrine</a></b><small>key 3</small><span>A dome of dark red closes over everything near, and all that stands in it is cut, over and over.</span></li>
+    <li style="--c:#ff3d3d"><b><a href="/spells/gaze/">Gaze</a></b><small>key 1</small><span>A pair of great eyes opens over a place. What stands under them is pressed down, a storey to a beat, and the ground with it.</span></li>
+    <li style="--c:#3a9cff"><b><a href="/spells/zeus-spear/">Zeus's Spear</a></b><small>key 2</small><span>A spear of lightning, grown over your head and thrown. It plants itself where it lands; then the sky comes down it, with far more than was called for.</span></li>
+    <li style="--c:#c9a8ff"><b><a href="/spells/constellation/">Constellation</a></b><small>in the book</small><span>Circles written in the air, and from each a shot that turns after what it was aimed at.</span></li>
+    <li style="--c:#ff3b2f"><b><a href="/spells/vermilion/">Vermilion</a></b><small>in the book</small><span>A small red light for each press, eleven before a short wait.</span></li>
+    <li style="--c:#9fd6ff"><b><a href="/spells/nadir/">Nadir</a></b><small>in the book</small><span>Power is drawn in out of the meadow. It takes you up past the clouds, and you are what comes down.</span></li>
+<!-- /build:said -->
+    </ul>
+  </section>
+
+  <section id="need">
+    <h2>What you need to play</h2>
+    <p>A computer with a web browser, and a keyboard and mouse or a controller. A recent Chrome or Edge is best: they have WebGPU, which the buildings stand on. Without it the meadow and the spells are there, but the buildings are not. Hardware acceleration must be on in your browser, or the game asks you to turn it on. It runs on laptops too, and Settings has a Quality setting for slower computers. There is no version for phones or tablets.</p>
+  </section>
+
+  <section id="asked">
+    <h2>Small Magic questions, briefly</h2>
+    <div class="q"><h3>Is Small Magic free to play?</h3><p>Yes, every way to play and every spell. Nothing in it is for sale.</p></div>
+    <div class="q"><h3>Can I play Small Magic with friends?</h3><p>Yes, one against one in the duel. The sandbox and the boss fight are for one.</p></div>
+    <div class="q"><h3>What does it remember?</h3><p>Which spell is on which key, your settings, and your best times against Hyperion, in your browser.</p></div>
+    <p>More on <a href="/faq/">the questions page</a>.</p>
+  </section>
+
+  <section id="new">
+    <h2>What's new in Small Magic</h2>
+    <p>The game is at version <!-- build:version -->
+2.10.2
+<!-- /build:version --> and you always play the newest. Lately: Hand casting, three new spells (Nadir, Constellation and Vermilion), and three difficulties for the boss fight. Every version is on <a href="/updates/">Updates</a>.</p>
+  </section>
+</div>
+
+<!-- ============ the last word ============ -->
+<section id="end" class="end">
+  <div class="made">
+    <div>
+      <p class="over">Drawn in code</p>
+      <p class="big">The meadow, the grass, the sky and every stone of it are drawn by code. Nothing in that world is a model or a texture.</p>
+    </div>
+    <div class="who">
+      <img src="/assets/img/portrait.webp" alt="The wizard" width="96" height="96" loading="lazy">
+      <p>Made by <a href="https://patch.gg/blendi" target="_blank" rel="noopener">blendi</a>.<br>Played on <a href="https://patch.gg/games/blendi/small-magic" target="_blank" rel="noopener">Patch</a>.</p>
+    </div>
+  </div>
+  <div class="last">
+    <h2>Pick up the staff.</h2>
+    <a class="play" href="https://patch.gg/play/blendi/small-magic" target="_blank" rel="noopener"><span>Play free</span></a>
+    <p class="fine">The meadow will be there when you get back.</p>
+  </div>
+  <footer>
+    <span>Small Magic &copy; 2026 blendi</span>
+    <!-- build:foot -->
+    <nav aria-label="The site"><a href="/">Small Magic</a><a href="/spells/">Spells</a><a href="/how-to-play/">How to play</a><a href="/boss/">The boss</a><a href="/faq/">Questions</a><a href="/updates/">Updates</a><a href="https://patch.gg/games/blendi/small-magic" target="_blank" rel="noopener">The game's page on Patch</a></nav>
+<!-- /build:foot -->
+  </footer>
+</section>
+</main>
+
+<script type="module" src="/site.js"></script>
+</body>
+</html>
