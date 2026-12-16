@@ -232,6 +232,8 @@ export class ArrowSystem {
     this.fx = fx; this.audio = audio;
     this.onBossHit = onBossHit ?? (() => {});
     this.onPlayerHit = onPlayerHit ?? (() => {});
+    this.targets = [];
+    this.onTargetHit = () => {};
     this.arrows = [];
     this.bossArrows = [];
   }
@@ -273,6 +275,28 @@ export class ArrowSystem {
           this.audio?.sfx?.('hitGround');
           a.kill();
           continue;
+        }
+
+        // Generic combat targets (used by the offline skirmish encounter).
+        if (!isBossArrow && this.targets?.length) {
+          let hitTarget = null;
+          for (const target of this.targets) {
+            if (!target.alive) continue;
+            const sx = a.prev.x, sy = a.prev.y, sz = a.prev.z;
+            const vx = a.pos.x - sx, vy = a.pos.y - sy, vz = a.pos.z - sz;
+            const wx = target.root.position.x - sx, wy = 1.25 - sy, wz = target.root.position.z - sz;
+            const denom = vx * vx + vy * vy + vz * vz || 1;
+            const t = Math.max(0, Math.min(1, (wx * vx + wy * vy + wz * vz) / denom));
+            const dx = sx + vx * t - target.root.position.x;
+            const dy = sy + vy * t - 1.25;
+            const dz = sz + vz * t - target.root.position.z;
+            if (dx * dx + dz * dz < 0.85 * 0.85 && Math.abs(dy) < 1.1) { hitTarget = target; break; }
+          }
+          if (hitTarget) {
+            this.onTargetHit(hitTarget, a);
+            a.kill();
+            continue;
+          }
         }
 
         // boss hit by player arrows
