@@ -498,8 +498,6 @@ class Destruction {
     this.env?.setQuake?.(x, z, R0, 0.055 * s + 0.012, 1.15 + s * 0.75);
     this.env?.react?.(x, z, R0 * 0.75, { flatten: 0.55, scorch: 0.22, ember: fire ? 0.15 : 0 });
     this.fx?.shake?.(0.5 * s + 0.22);
-    this.audio?.sfx?.('quake', { gain: Math.min(1.15, 0.55 + 0.45 * s) });
-    this.audio?.sfx?.('crumble', { gain: 0.4 + 0.28 * s });
   }
 
   /** Carve a crater into the ground: real dent in the floor + bowl mesh + cracks. */
@@ -664,6 +662,9 @@ class Destruction {
     for (let i = 0; i < MAX_FRAG; i++) {
       const f = this.frags[i];
       if (!f.active) continue;
+      // Resting matter on previously attacked land is not re-lifted.
+      const ground = this.env?.heightAt?.(f.pos.x, f.pos.z) ?? 0;
+      if ((f.sleeping || f.pos.y < ground + 0.8) && !this.env?.isFreshGround?.(f.pos.x, f.pos.z)) continue;
       const dx = x - f.pos.x, dy = y - f.pos.y, dz = z - f.pos.z;
       const dist = Math.hypot(dx, dy, dz) || 1;
       if (dist > radius) continue;
@@ -765,6 +766,7 @@ class Destruction {
   blast(center, radius = 6, astra = null, opts = {}) {
     const scale = opts.scale ?? 1;
     const id = astra?.id ?? 'agni';
+    this.audio?.attack({ type: 'impact', astra: id, position: center, power: Math.min(1.2, scale) });
     const react = { scorch: 0.85, flatten: 0.6, ember: 0.6 };
     if (id === 'varuna') { react.scorch = 0.1; react.wet = 1; react.flatten = 0.35; react.ember = 0; }
     else if (id === 'vayu') { react.scorch = 0.25; react.flatten = 1; react.ember = 0.1; }
@@ -787,8 +789,6 @@ class Destruction {
     if (heavy >= 2.8) this.quake(center.x, center.z, Math.min(24, heavy * 1.05 + 2), 0.5 + Math.min(1.2, heavy * 0.055), astra);
     if (madeCrater) {
       this._spawnRubble(center.x, center.z, craterR, astra, Math.max(5, Math.min(18, Math.round(5 + craterR * 2.2))));
-      this.audio?.sfx?.('crater', { gain: Math.min(1.2, 0.55 + scale * 0.45) });
-      if (scale > 0.8) this.audio?.sfx?.('rockFall', { gain: Math.min(1, 0.5 + scale * 0.35) });
     }
 
     // ground impact: dust ring, sparks, scorch scar
@@ -900,11 +900,6 @@ class Destruction {
 
     // scatter outer pieces as debris too
     const outerN = Math.round(12 + b.radius * 3.2);
-    this.audio?.sfx?.('hitGround');
-    this.audio?.sfx?.('gong');
-    if (b.type === 'tent' || b.type === 'stall') this.audio?.sfx?.('woodBreak');
-    else if (b.type === 'hut' || b.type === 'storehouse') this.audio?.sfx?.('woodBreak', { gain: 0.8 });
-    this.audio?.sfx?.('crumble');
     this.env?.react?.(b.x, b.z, b.radius * 1.9, { scorch: 1, flatten: 1, ember: 0.95 });
     this.env?.shock?.(b.x, b.z, 1.4, 0.95);
     this.burning.push({ x: b.x, y: gy, z: b.z, t: 0, life: 42, r: b.radius, emitT: 0 });
