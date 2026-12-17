@@ -1,0 +1,79 @@
+// DOM-only navigation. The networking module and CDN are loaded on demand.
+export function installNavigation({ arena: a, screens, input, audio, exit }) {
+  const style = document.createElement('style');
+  style.textContent = `
+    .game-nav{position:fixed;z-index:65;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));display:flex;gap:6px;align-items:center;max-width:95%;flex-wrap:wrap;justify-content:flex-end}
+    .game-nav button,.online-panel button{min-width:44px;min-height:44px;padding:8px 12px;touch-action:manipulation}
+    .game-nav button{font-size:11px;background:#21180eee;color:#fff1cc;border:1px solid #b99a59;border-radius:8px}
+    .net-status{position:fixed;z-index:64;top:calc(60px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));max-width:70%;color:#fff1cc;background:#171006df;padding:6px 10px;font:12px/1.4 system-ui;pointer-events:none}
+    .online-panel{max-width:580px;width:100%;font:16px/1.5 system-ui;color:#fff1cc}
+    .online-panel input{box-sizing:border-box;display:block;width:100%;min-height:46px;font:16px system-ui;margin:12px 0;padding:10px;background:#171006;color:#fff1cc;border:1px solid #b99a59}
+    .screen{box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:calc(76px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left))}
+    .screen.title{padding-top:calc(38px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+    .screen button{min-height:44px;touch-action:manipulation}
+    @media(pointer:coarse){.slot{min-width:44px!important;min-height:44px!important}.hud-hotbar{max-width:100%;overflow-x:auto;justify-content:flex-start!important}}
+  `;
+  document.head.appendChild(style);
+  const nav = document.createElement('nav'); nav.className = 'game-nav'; nav.setAttribute('aria-label', 'Game navigation');
+  const status = document.createElement('div'); status.className = 'net-status'; status.setAttribute('role', 'status'); status.hidden = true;
+  document.body.append(nav, status);
+  const button = (label, action) => { const b = document.createElement('button'); b.textContent = label; b.type = 'button'; b.onclick = action; nav.append(b); return b; };
+  const back = button('Main Menu', () => a.toTitle());
+  const pause = button('Pause', () => a.state === 'pause' ? a.resume() : a.pause());
+  const practice = button('Practice / Fight', () => { if (a.state === 'fight' && !a.online) a.setPeaceful(!a.peaceful); });
+  const mute = button('Mute', () => { audio.setMuted(!audio.muted); mute.textContent = audio.muted ? 'Unmute' : 'Mute'; mute.setAttribute('aria-pressed', String(audio.muted)); });
+  button('Exit', exit);
+  let generation = 0;
+  const setStatus = text => { status.textContent = text; status.hidden = !text; const p = screens.container.querySelector('[data-status]'); if (p) p.textContent = text; };
+  const previousMenu = screens.onMenu;
+  screens.onMenu = () => { generation++; setStatus(''); previousMenu?.(); };
+  back.onclick = () => screens.onMenu();
+  async function lobby(initial = '') {
+    a.toTitle(); const token = ++generation; status.hidden = true;
+    screens.state = 'online';
+    const screen = screens._screen(`<section class="online-panel"><h1 style="font-size:32px">ONLINE BOW DUEL</h1><p>Two players, direct WebRTC. Solo astras are unchanged. Public relays introduce peers; no account or owner-run server.</p><button data-host>HOST A ROOM</button><label>Room code<input data-code maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8-letter room code"></label><button data-join>JOIN ROOM</button><p data-status role="status">Host a room or enter an invitation code.</p><label data-share hidden>Share this join link<input data-link readonly aria-label="Join link"><button data-copy>COPY LINK</button></label><p>Strict NAT/mobile networks may need TURN and can fail to connect. Try Wi-Fi or another network. Keep both tabs visible.</p><button data-back>BACK TO MAIN MENU</button></section>`);
+    const codeInput = screen.querySelector('[data-code]'); codeInput.value = initial;
+    const hostButton = screen.querySelector('[data-host]'), joinButton = screen.querySelector('[data-join]');
+    screen.querySelector('[data-back]').onclick = () => screens.onMenu();
+    const connect = async host => {
+      let code = codeInput.value.trim().toUpperCase();
+      if (host) { const bytes = crypto.getRandomValues(new Uint8Array(8)); code = Array.from(bytes, x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); }
+      if (!/^[A-HJ-NP-Z2-9]{8}$/.test(code)) { setStatus('Enter the complete 8-character room code.'); return; }
+      hostButton.disabled = joinButton.disabled = true; codeInput.value = code;
+      const url = new URL(location.href); url.searchParams.set('room', code); url.hash = '';
+      screen.querySelector('[data-share]').hidden = false;
+      const link = screen.querySelector('[data-link]'); link.value = url.href;
+      screen.querySelector('[data-copy]').onclick = async () => {
+        try { await navigator.clipboard.writeText(link.value); setStatus('Join link copied. Waiting for opponent…'); }
+        catch { link.focus(); link.select(); setStatus('Select and copy the join link above.'); }
+      };
+      try {
+        audio.init(); audio.resume();
+        const { OnlineDuel } = await import('../net/duel.js');
+        if (token !== generation) return;
+        const duel = new OnlineDuel(a, setStatus); a.online = duel;
+        await duel.connect(code, host);
+      } catch (err) {
+        if (token !== generation) return;
+        a.online?.leave(); a.online = null; setStatus('Could not connect to signaling. Check the network and try again.');
+        hostButton.disabled = joinButton.disabled = false;
+        console.warn('[online] connection failed', err?.name || 'error');
+      }
+    };
+    hostButton.onclick = () => connect(true); joinButton.onclick = () => connect(false);
+    codeInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); connect(false); } };
+  }
+  const previousStart = screens.onStart;
+  screens.onStart = mode => { generation++; setStatus(''); previousStart?.(mode); };
+  screens.onOnline = () => lobby();
+  screens.onExit = () => { generation++; exit(); };
+  const update = () => {
+    const playing = ['fight', 'pause', 'victory', 'defeat'].includes(a.state);
+    back.hidden = pause.hidden = !playing; practice.hidden = !playing || !!a.online;
+    pause.textContent = a.state === 'pause' ? 'Resume' : 'Pause';
+    if (!a.online && screens.state !== 'online') status.hidden = true;
+  };
+  const requested = new URLSearchParams(location.search).get('room');
+  if (requested) lobby(requested.toUpperCase());
+  return { update, dispose() { generation++; nav.remove(); status.remove(); } };
+}
