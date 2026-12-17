@@ -134,7 +134,7 @@ export class Arena {
 
   _wiring() {
     // tap / click an astra slot in the hotbar to select it (touch devices)
-    this.hud.onSelectAstra = (i) => { if (this.state !== ARENA_STATE.TITLE) this.powers?.select(i); };
+    this.hud.onSelectAstra = (i) => { if (!this.online && this.state !== ARENA_STATE.TITLE) this.powers?.select(i); };
     this.screens.onStart = (mode) => this.start(mode || this.mode);
     this.screens.onRestart = () => this.restart();
     this.screens.onResume = () => this.resume();
@@ -204,6 +204,7 @@ export class Arena {
   }
 
   start(mode) {
+    if (this.online && !this.online.starting) { this.online.leave(); this.online = null; }
     mode = MODES[mode] ? mode : this.mode;
     this.mode = mode;
     this.screens.mode = mode;
@@ -235,16 +236,20 @@ export class Arena {
     this.hud.toast(cfg.tally, this.input?.touchMode
       ? 'Drag to look · stick to move · STRIKE tap / hold · tap an astra slot to arm it'
       : `${cfg.label} · last team standing wins · T: practice / fight`, 2400);
-    if (this.peaceful) this.hud.toast('PRACTICE MODE', 'Foes follow and aim, but they do not shoot. Press T to turn the fight on.', 2500);
+    if (this.peaceful && !this.online) this.hud.toast('PRACTICE MODE', 'Foes follow and aim, but they do not shoot. Press T to turn the fight on.', 2500);
     this._updateRoster();
     this.canvasLock?.();
   }
 
   restart() {
+    if (this.online) { this.toTitle(); this.screens.onOnline?.(); return; }
     this.start(this.mode);
   }
 
   toTitle() {
+    this.online?.leave(); this.online = null;
+    this.audio.stopEffects(); this.audio.stopMusic(); this.audio.suspend();
+    this.input?.reset?.();
     this.state = ARENA_STATE.TITLE;
     this._clearFighters();
     this.arrows.clear();
@@ -263,16 +268,21 @@ export class Arena {
     document.exitPointerLock?.();
   }
 
-  pause() {
+  pause(remote = false) {
     if (this.state !== ARENA_STATE.FIGHT) return;
     this.state = ARENA_STATE.PAUSE;
+    if (!remote) this.online?.pause(true);
+    this.input?.reset?.(); this.input?.setTouchVisible?.(false);
+    this.audio.stopEffects(); this.audio.suspend();
     this.input?.clearEdges?.();
     this.screens.renderPause();
     document.exitPointerLock?.();
   }
 
   resume() {
-    if (this.state !== ARENA_STATE.PAUSE) return;
+    if (this.state !== ARENA_STATE.PAUSE || this.online?.closed) return;
+    this.online?.pause(false);
+    this.input?.reset?.(); this.input?.setTouchVisible?.(true); this.audio.resume();
     this.state = ARENA_STATE.FIGHT;
     this.input?.clearEdges?.();
     this.screens.hide();
@@ -337,7 +347,7 @@ export class Arena {
 
     if (this.state === ARENA_STATE.TITLE) {
       this._titleCamera(dt);
-      if (input) {
+      if (input && this.screens.state === 'title') {
         const pick = input.wasPressed('Digit1') ? '1v1'
           : input.wasPressed('Digit2') ? '2v2'
           : input.wasPressed('Digit3') ? '5v5' : null;
@@ -368,7 +378,7 @@ export class Arena {
 
     // ---- FIGHT
     if (input?.wasPressed('Escape')) { this.pause(); return; }
-    if (input?.wasPressed('KeyT')) this.setPeaceful(!this.peaceful);
+    if (!this.online && input?.wasPressed('KeyT')) this.setPeaceful(!this.peaceful);
 
     if (this.introT > 0) {
       this.introT -= dt;
@@ -377,7 +387,8 @@ export class Arena {
       return;
     }
 
-    this._fight(dt, input);
+    if (this.online?.started) this.online.step(dt, input);
+    else this._fight(dt, input);
   }
 
   _fight(dt, input) {
@@ -636,7 +647,7 @@ export class Arena {
     fx.pulseRing(new THREE.Vector3(hit.x, 0.08, hit.z), 3.2, 0xffd27a, 0.4, 0.08);
     player.camShake = Math.max(player.camShake, hits ? 0.95 : 0.55);
     player.fovPunch = -3;
-    audio.sfx(hits ? 'hitArmor' : 'hitGround');
+    audio.attack({ type: 'impact', astra: 'vayu', position: hit, power: hits ? .8 : .4 });
     if (hits) {
       audio.sfx('gong');
       fx.hitStopPulse(0.05);
@@ -654,6 +665,7 @@ export class Arena {
     const p = this.player;
     if (p.dead) return;
     if (p.parryTimer > 0) {
+      if (this.online) { this.audio.sfx('parry'); this.stats.parries++; return; }
       const perfect = p.parryAge < 0.18;
       this._parryReward(perfect, arrow.pos.clone());
       this.fx.impact('armor', arrow.pos.clone());
@@ -666,6 +678,7 @@ export class Arena {
   }
 
   onFighterHit(arrow, target) {
+    if (this.online?.started) { this.online.hitRemote(arrow); return; }
     if (!target || target.isPlayer) return;
     if (target.isClone) { this.illusions.popClone(target); return; }
     const byPlayer = arrow.team === 0 && !arrow.fromFighter;
