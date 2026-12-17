@@ -5,6 +5,7 @@
 // golden dust motes, ground mist and circling kites.
 
 import * as THREE from 'three';
+import { GrassPull } from './grass-pull.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, rand } from '../core/math.js';
 
@@ -444,17 +445,7 @@ const GRASS_VERT = /* glsl */`
     float camDistXZ = length(uCamPos.xz - root.xz);
     p.y *= 1.0 + (1.0 - smoothstep(2.0, 9.0, camDistXZ)) * 0.30;
     vec4 wp = instanceMatrix * vec4(p, 1.0);
-    // black hole vortex: blades inside the pull radius lean in, spin and stretch up toward the maw
-    vec2 vd = root.xz - uVortex.xz;
-    float vdist = length(vd) + 0.001;
-    float vk = (1.0 - smoothstep(0.0, uVortex.w, vdist)) * uVortexS;
-    if (vk > 0.001) {
-      float vt = t * t;
-      vec2 inw = -vd / vdist;
-      float sw = sin(uTime * 5.0 + vdist * 0.85 + t * 3.0);
-      wp.xz += (inw * (1.0 + 0.55 * sw) + vec2(-inw.y, inw.x) * sw * 0.9) * vk * vt * (1.4 + vdist * 0.16);
-      wp.y += vk * vt * (2.8 + min(9.0, uVortex.y) * 0.28);
-    }
+    // Uprooted tufts are animated rigidly by GrassPull, never stretched here.
     vec3 base = instanceColor;
     // deep shaded roots -> sunlit tips
     vColor = base * mix(0.30, 1.22, smoothstep(0.0, 1.0, t));
@@ -625,6 +616,11 @@ export class Environment {
     tex.unpackAlignment = 1;
     tex.needsUpdate = true;
     this._mask = { n: N, size: SIZE, data, tex };
+    // Monotonic battle history: water/drying/regrowth cannot make attacked land pullable.
+    this._pullBlocked = new Uint8Array(N * N);
+    this.pullBlockedTexture = new THREE.DataTexture(this._pullBlocked, N, N, THREE.RedFormat);
+    this.pullBlockedTexture.magFilter = this.pullBlockedTexture.minFilter = THREE.NearestFilter;
+    this.pullBlockedTexture.needsUpdate = true;
     this.maskUniforms.uMask.value = tex;
     this.maskUniforms.uMaskRect.value.set(0, 0, 1 / SIZE, 1 / SIZE);
     this._shockList = [];
@@ -709,6 +705,19 @@ export class Environment {
 
   /** Paint persistent land damage into the ground/grass reaction mask.
    *  Channels: R scorch, G wet, B flattened, A embers. */
+  isFreshGround(x, z) {
+    const m = this._mask;
+    if (!m) return false;
+    const tx = Math.floor((x / m.size + 0.5) * m.n), tz = Math.floor((z / m.size + 0.5) * m.n);
+    if (tx < 1 || tz < 1 || tx >= m.n - 1 || tz >= m.n - 1) return false;
+    // Include neighbouring texels: the visible mask is bilinearly filtered.
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const i = (tz + dz) * m.n + tx + dx;
+      if (this._pullBlocked[i] || m.data[i * 4] || m.data[i * 4 + 2]) return false;
+    }
+    return true;
+  }
+
   react(x, z, radius, ch = {}) {
     const m = this._mask;
     if (!m || radius <= 0) return;
@@ -727,6 +736,7 @@ export class Environment {
         if (d2 >= 1) continue;
         let f = 1 - d2; f = f * f * (3 - 2 * f);
         const i = (tz * n + tx) * 4;
+        if (ch.scorch > 0 || ch.flatten > 0 || ch.ember > 0) this._pullBlocked[tz * n + tx] = 255;
         for (let c = 0; c < 4; c++) {
           if (!amt[c]) continue;
           const v = data[i + c] + amt[c] * f * 255;
@@ -735,6 +745,7 @@ export class Environment {
       }
     }
     m.tex.needsUpdate = true;
+    this.pullBlockedTexture.needsUpdate = true;
   }
 
   /** Radial blast front that flattens grass as it rolls outward. */
@@ -744,6 +755,9 @@ export class Environment {
   }
 
   clearReactions() {
+    this.grassPull?.reset();
+    this._pullBlocked?.fill(0);
+    if (this.pullBlockedTexture) this.pullBlockedTexture.needsUpdate = true;
     const m = this._mask;
     if (m) { m.data.fill(0); m.tex.needsUpdate = true; }
     if (this._crackMask) { this._crackMask.data.fill(0); this._crackMask.tex.needsUpdate = true; }
@@ -1430,6 +1444,7 @@ export class Environment {
     this.grass = this.grassVariants[1];
     this.grassFar = build(geoFar, xfF, cfF);
     this.grassMeshes = [...this.grassVariants, this.grassFar];
+    this.grassPull = new GrassPull(this);
   }
 
   // ---------------------------------------------------------------- flowers
@@ -1480,7 +1495,8 @@ export class Environment {
         shader.uniforms.uMaskRect = this.maskUniforms.uMaskRect;
         shader.uniforms.uVortex = this.vortexU;
         shader.uniforms.uVortexS = this.vortexSU;
-        shader.vertexShader = 'uniform float uTime;\nuniform sampler2D uMask;\nuniform vec4 uMaskRect;\nuniform vec4 uVortex;\nuniform float uVortexS;\n' + shader.vertexShader.replace('#include <project_vertex>', /* glsl */`
+      shader.uniforms.uPullBlocked = { value: this.pullBlockedTexture };
+        shader.vertexShader = 'uniform float uTime;\nuniform sampler2D uMask;\nuniform vec4 uMaskRect;\nuniform vec4 uVortex;\nuniform float uVortexS;\nuniform sampler2D uPullBlocked;\n' + shader.vertexShader.replace('#include <project_vertex>', /* glsl */`
           vec4 mvPosition = vec4( transformed, 1.0 );
           #ifdef USE_INSTANCING
             mvPosition = instanceMatrix * mvPosition;
@@ -1490,6 +1506,7 @@ export class Environment {
             vec2 vd = vw.xz - uVortex.xz;
             float vdist = length(vd) + 0.001;
             float vk = (1.0 - smoothstep(0.0, uVortex.w, vdist)) * uVortexS;
+            if (texture2D(uPullBlocked, fmuv).r > 0.001 || fm.r + fm.b > 0.001) vk = 0.0;
             if (vk > 0.001) {
               float sw = uTime * 6.5 + vdist * 0.8;
               vec3 dir = uVortex.xyz - vw.xyz;
@@ -1605,7 +1622,8 @@ export class Environment {
       shader.uniforms.uMaskRect = this.maskUniforms.uMaskRect;
       shader.uniforms.uVortex = this.vortexU;
       shader.uniforms.uVortexS = this.vortexSU;
-      shader.vertexShader = 'uniform float uTime;\nvarying vec3 vLeafP;\nuniform sampler2D uMask;\nuniform vec4 uMaskRect;\nuniform vec4 uVortex;\nuniform float uVortexS;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
+      shader.uniforms.uPullBlocked = { value: this.pullBlockedTexture };
+      shader.vertexShader = 'uniform float uTime;\nvarying vec3 vLeafP;\nuniform sampler2D uMask;\nuniform vec4 uMaskRect;\nuniform vec4 uVortex;\nuniform float uVortexS;\nuniform sampler2D uPullBlocked;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
         #include <begin_vertex>
         vLeafP = position;
         #ifdef USE_INSTANCING
@@ -1633,6 +1651,7 @@ export class Environment {
           vec2 vd = bc.xz - uVortex.xz;
           float vdist = length(vd) + 0.001;
           float vk = (1.0 - smoothstep(0.0, uVortex.w, vdist)) * uVortexS;
+          if (texture2D(uPullBlocked, bmuv).r > 0.001 || bm.r + bm.b > 0.001) vk = 0.0;
           if (vk > 0.001) {
             float sw = uTime * 3.0 + bc.x * 0.6 + bc.z * 0.45;
             vec2 inw = -vd / vdist;
@@ -2393,6 +2412,7 @@ export class Environment {
       this.vortexU.value.set(v.x, v.y, v.z, v.r);
       this.vortexSU.value = v.cur;
     }
+    this.grassPull?.update(dt);
     // blast shockwaves rolling through the meadow
     if (this._shockList.length) {
       for (let i = this._shockList.length - 1; i >= 0; i--) {
