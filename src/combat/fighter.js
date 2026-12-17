@@ -277,6 +277,11 @@ export class Fighter {
   update(dt, ctx) {
     this._t += dt;
     if (this.dead) { this._updateDeath(dt); return; }
+    // Network peers supply pose/aim. Never run AI movement or firing for them.
+    if (this.networkControlled) {
+      this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
+      this._animate(dt, this.vel.length()); return;
+    }
 
     this.hitFlash = Math.max(0, this.hitFlash - dt * 3);
     this.stateT += dt;
