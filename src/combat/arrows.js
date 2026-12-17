@@ -260,6 +260,7 @@ export class Arrow {
   kill() {
     if (this.dead) return;
     this.dead = true;
+    this.flightSound?.stop();
     this.scene.remove(this.mesh, this.trail);
     this.mesh.traverse((o) => {
       if (o.isMesh && o.material && o.material !== _shaftMat && o.material !== _headMat && o.material !== _fletchMat && o.material !== _fletchRed && o.material !== _nockMat) {
@@ -312,8 +313,16 @@ export class ArrowSystem {
 
   spawn(opts) {
     const a = new Arrow(this.scene, { fx: this.fx, camera: this.fx?.camera ?? null, ...opts });
+    a.netId = opts.netId ?? null;
+    if (!opts.silent) this.audio?.attack({ type: 'release', astra: opts.astra?.id, position: a.pos, power: opts.power ?? 1 });
+    a.flightSound = this.audio?.attack({ type: 'flight', astra: opts.astra?.id, position: a.pos, power: 0.65 });
     (opts.fromBoss ? this.bossArrows : this.arrows).push(a);
     return a;
+  }
+
+  impact(a, kind, point = a.pos) {
+    this.audio?.attack({ type: 'impact', astra: a.astra?.id ?? (kind === 'ground' ? 'vayu' : 'agni'), position: point, power: a.astra ? 1 : 0.45 });
+    this.onImpact?.({ arrow: a, kind, position: point });
   }
 
   /** Swap-remove dead arrows in place (no per-frame array allocation). */
@@ -341,7 +350,10 @@ export class ArrowSystem {
           a.homeTarget.set(this.boss.pos.x, cy, this.boss.pos.z);
         }
         a.update(dt);
+        a.flightSound?.move(a.pos);
         if (a.dead) continue;
+        // Guests render host-created arrows but never decide damage or impacts.
+        if (this.visualOnly) continue;
 
         // ground
         const gh = this._groundAt(a.pos.x, a.pos.z);
@@ -354,13 +366,13 @@ export class ArrowSystem {
           } else {
             this.fx?.impact(isBossArrow ? 'fire' : 'ground', p, a);
           }
-          this.audio?.sfx?.('hitGround');
+          this.impact(a, 'ground', p);
           a.kill();
           continue;
         }
 
         // destructible buildings around the field
-        if (this.destruction && a.pos.y < 12 && a.pos.y > -0.5) {
+        if (!this.online && this.destruction && a.pos.y < 12 && a.pos.y > -0.5) {
           const b = this.destruction.hitTest(a.pos);
           if (b) {
             const p = a.pos.clone();
@@ -371,7 +383,7 @@ export class ArrowSystem {
             } else {
               this.fx?.impact('stone', p, a);
             }
-            this.audio?.sfx?.('hitGround');
+            this.impact(a, 'stone', p);
             this.destruction.damage(b, a.astra ? 999 : 22, p, a.astra, p);
             a.kill();
             continue;
@@ -390,9 +402,9 @@ export class ArrowSystem {
               this.onPlayerHit(a);
             } else {
               this.fx?.impact('flesh', a.pos.clone(), a, { scale: 1 });
-              this.audio?.sfx?.('hitFlesh');
               this.onFighterHit(a, struck);
             }
+            this.impact(a, 'flesh');
             a.kill();
             continue;
           }
@@ -407,7 +419,7 @@ export class ArrowSystem {
           if (horiz < 1.35 && a.pos.y > chestY - 1.5 && a.pos.y < chestY + 1.7) {
             this.fx?.impact('armor', a.pos.clone(), a, { scale: a.astra ? 1.8 : 1 });
             if (a.astra) this.fx?.astraBurst(a.pos.clone(), a.astra, { scale: 0.85 });
-            this.audio?.sfx?.('hitArmor');
+            this.impact(a, 'armor');
             this.onBossHit(a);
             a.kill();
             continue;
@@ -421,6 +433,7 @@ export class ArrowSystem {
           const pz = a.pos.z - this.player.pos.z;
           if (px * px + py * py + pz * pz < 0.85 * 0.85) {
             this.onPlayerHit(a);
+            this.impact(a, 'flesh');
             a.kill();
             continue;
           }
@@ -432,7 +445,7 @@ export class ArrowSystem {
           if (Math.hypot(a.pos.x - sp.x, a.pos.z - sp.z) < 4.2 && a.pos.y < 7 && a.pos.z < sp.z + 5.5) {
             if (Math.hypot(a.prev.x - sp.x, a.prev.z - sp.z) >= 4.2 || a.prev.z >= sp.z + 5.2) {
               this.fx?.impact('stone', a.pos.clone(), a);
-              this.audio?.sfx?.('hitGround');
+              this.impact(a, 'stone');
               a.kill();
               continue;
             }
