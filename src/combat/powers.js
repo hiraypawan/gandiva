@@ -101,6 +101,8 @@ export class Powers {
   }
 
   reset() {
+    this._chargeSound?.stop(); this._chargeSound = null;
+    for (const f of this.flying) f.sound?.stop();
     this.selected = -1;
     this.holding = false; this.charging = false; this.chargeVal = 0;
     this.player.charge = 0;
@@ -148,6 +150,7 @@ export class Powers {
   }
 
   _cancelGesture() {
+    this._chargeSound?.stop(); this._chargeSound = null;
     this.holding = false; this.charging = false; this.chargeVal = 0;
     this.player.charge = 0;
     this.drawing = false;
@@ -240,10 +243,11 @@ export class Powers {
         if (astra && astra.id !== 'pashupata' && this.holdT >= HOLD_T) {
           if (!this.charging) {
             this.charging = true;
-            this.audio?.sfx?.('charge');
+            this._chargeSound = this.audio?.attack({ type: 'charge', astra: astra.id, position: player.muzzle() });
           }
           this.chargeVal = clamp((this.holdT - HOLD_T) / CHARGE_T, 0, 1);
           player.charge = 0.35 + this.chargeVal * 0.65;
+          this._chargeSound?.move(player.pos); this._chargeSound?.level?.(this.chargeVal);
           if (!this._chargeTick || time - this._chargeTick > 0.25) {
             this._chargeTick = time;
             const tp = player.muzzle();
@@ -255,16 +259,15 @@ export class Powers {
 
     // ---- Pashupata drawing (free 3D line in air or on land; time slows, edges blur)
     if (this.drawing) {
+      this._chargeSound?.move(player.pos); this._chargeSound?.level?.(player.charge);
       const fp = this.freePoint();
       if (this.pashupata.addPoint(fp)) {
         this.drawPts = this.pashupata.points.length;
-        if (Math.random() < 0.6) this.audio?.sfx?.('slash', { gain: 0.16 });
       }
       player.charge = clamp(0.35 + this.pashupata.len / 18 * 0.65, 0, 1);
       this.fx?.slowMoPulse?.(0.2, 0.55);
       if (!this._drawTick || time - this._drawTick > 0.38) {
         this._drawTick = time;
-        this.audio?.sfx?.('pashupataHum', { gain: 0.55 });
       }
     }
 
@@ -316,6 +319,7 @@ export class Powers {
     this.holding = true; this.holdT = 0; this.charging = false; this.chargeVal = 0; p.charge = 0;
     if (astra && astra.id === 'pashupata') {
       this.drawing = true;
+      this._chargeSound = this.audio?.attack({ type: 'charge', astra: 'pashupata', position: p.pos });
       this.pashupata.begin();
       const first = this.freePoint();
       this.pashupata.addPoint(first);
@@ -324,15 +328,14 @@ export class Powers {
       // mark where the stroke begins with a brief purple ring
       const fy = Math.max(0.1, terrainHeight(first.x, first.z) + 0.09);
       this.fx?.pulseRing?.(new THREE.Vector3(first.x, fy, first.z), 2.6, 0x9d6bff, 0.45, fy);
-      this.audio?.sfx?.('pashupataDraw');
       this.hud?.toast?.('PASHUPATASTRA', 'Move the aim to draw in the air or on the land. Release to cut.', 1700);
       return;
     }
     if (!astra) {
+      this.audio?.attack({ type: 'release', position: p.muzzle(), power: 0.55 });
       // plain stick: the heavy swing hits 0.15 s in, like before
       this._meleePending = 0.15;
       p.startSwing(0.46, 'swing');
-      this.audio?.sfx?.('arrowWhoosh');
       return;
     }
     this.combo = this.comboAge < COMBO_WINDOW ? Math.min(3, this.combo + 1) : 1;
@@ -344,6 +347,7 @@ export class Powers {
   }
 
   _release(astra) {
+    this._chargeSound?.stop(); this._chargeSound = null;
     this.holding = false;
     const wasHold = this.charging; const cv = this.chargeVal;
     this.charging = false; this.chargeVal = 0; this.player.charge = 0;
@@ -395,9 +399,8 @@ export class Powers {
   _cast(astra, mode, combo, q) {
     const p = this.player;
     p.pulseGada?.(mode === 'hold' ? 1.4 : 1);
-    this.audio?.sfx?.('astraCast', { gain: 0.7 });
-    this.audio?.sfx?.('montra', { gain: 0.6 });
     this.onCast?.(astra);
+    this.audio?.attack({ type: 'cast', astra: astra.id, position: p.muzzle(), power: mode === 'hold' ? 1.3 : 0.8 });
     // cast flash at the gada head so every astra reads instantly from the stick
     const muz = p.muzzle();
     this.fx?.sparkBurst?.(muz, { count: 12, color: astra.color, speed: 7, size: 0.55, life: 0.42, gravity: 1, up: 0.25, spread: 0.8 });
@@ -422,6 +425,7 @@ export class Powers {
   }
 
   _burst(pos, astra, scale = 1, mandala = false) {
+    this.audio?.attack({ type: 'impact', astra: astra.id, position: pos, power: scale });
     const gy = terrainHeight(pos.x, pos.z);
     this.fx?.astraBurst(pos, astra, {
       scale, mandala, groundY: gy + 0.06,
@@ -434,7 +438,6 @@ export class Powers {
 
   _fireDouseNotice(doused, astra) {
     if (doused > 0) {
-      this.audio?.sfx?.('sizzle');
       this.hud?.toast?.(astra.name, `${doused} patches of fire put out`, 1300);
     }
   }
@@ -460,8 +463,6 @@ export class Powers {
       this.aoe(gp, r, 52 + q * 24);
       this.destruction?.blast({ x, y: gy, z }, r, astra, { scale: 1.1 + q * 0.3 });
       this.fx.groundGlow?.(x, gy + 0.07, z, r * 1.8, 0xff6a1e, 3.8);
-      this.audio?.sfx?.('fireCast');
-      this.audio?.sfx?.('hitGround');
       this.fx.flash(0xffa040, 0.25);
       this.fx.grade?.(0xff8a3a, 0.34, { haze: 0.9 });
       this.fx.hitStopPulse?.(0.06);
@@ -477,7 +478,6 @@ export class Powers {
     this.destruction?.blast({ x, y: gy, z }, r, astra, { scale: 0.6 + combo * 0.1 });
     this.fx.groundGlow?.(x, gy + 0.07, z, r * 1.7, 0xff6a1e, 2.2);
     this.fx.pulseRing?.(new THREE.Vector3(x, gy + 0.08, z), r * 1.25, 0xffb347, 0.5, gy + 0.08);
-    this.audio?.sfx?.('fireCast');
     this.fx.grade?.(0xff8a3a, 0.18 + combo * 0.05, { haze: 0.32 + combo * 0.1 });
     this.hud?.toast?.(astra.name, combo > 1 ? `Fire wave ×${combo} — it spreads through the grass` : 'Fire catches the grass and spreads', 1200);
   }
@@ -501,7 +501,6 @@ export class Powers {
         this.fx.sparkBurst({ x: gp.x + Math.cos(a) * r * 0.55, y: gy + 0.4, z: gp.z + Math.sin(a) * r * 0.55 }, { count: 5, color: 0xbfe8ff, speed: 5, size: 0.6, life: 1.0, gravity: 4, up: 0.8 });
       }
       this._aoeStun(gp, r * 0.92, 30 + q * 16, 0.8 + q * 0.4);
-      this.audio?.sfx?.('waterCast');
       this._fireDouseNotice(doused, astra);
       this.fx.flash(0x9fdcff, 0.2);
       this.fx.grade?.(0x5fb0ff, 0.28);
@@ -516,7 +515,6 @@ export class Powers {
     this.fx.sparkBurst({ x: gp.x, y: gy + 0.5, z: gp.z }, { count: 24 + combo * 8, color: 0x8fd8ff, speed: 9, size: 0.65, life: 0.9, gravity: 10, up: 0.8, spread: 1.2 });
     this.fx.dustBurst({ x: gp.x, y: gy + 0.3, z: gp.z }, { count: 12, color: 0xa8d8f0, speed: 5, size: 2.6, life: 1.4, up: 0.4 });
     this.aoe(gp, r * 0.85, 18 + combo * 5);
-    this.audio?.sfx?.('waterCast');
     this.fx.grade?.(0x5fb0ff, 0.18 + combo * 0.04);
     this._fireDouseNotice(doused, astra);
     if (!doused) this.hud?.toast?.(astra.name, 'Water splashes: wet ground, fire cannot catch here', 1200);
@@ -547,7 +545,6 @@ export class Powers {
       this.fx.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.2, 0xbfe6d9, 1.2);
       this.fx.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.08, gp.z), 5.4, 0xcfeede, 0.45, gy + 0.08);
       this.aoe(gp, 6.5, 14 + combo * 4);
-      this.audio?.sfx?.('windCast');
       this.fx.grade?.(0xbfe6d9, 0.14 + combo * 0.03);
       this.hud?.toast?.(astra.name, res.fire ? `Wind feeds the fire (${combo}/3) — click again` : `Wind gathers (${combo}/3) — click 3 times to blow fire out`, 1300);
       return;
@@ -561,7 +558,6 @@ export class Powers {
     this.fx.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 44, color: 0xffffff, speed: 18, size: 0.55, life: 0.8, gravity: -1, up: 0.4 });
     this.fx.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.3, 0xcfeede, 1.4);
     this.aoe(gp, r * 0.85, 22 + q * 10);
-    this.audio?.sfx?.('gale');
     this.fx.flash(0xdff4ee, 0.12);
     this.fx.grade?.(0xbfe6d9, 0.24);
     this.fx.hitStopPulse?.(0.04);
@@ -622,7 +618,6 @@ export class Powers {
       const a = (k / 8) * Math.PI * 2 + this.time;
       this.fx.sparkBurst({ x: gp.x + Math.cos(a) * r * 0.7, y: gy + 0.5, z: gp.z + Math.sin(a) * r * 0.7 }, { count: 4, color: 0xffe6f2, speed: 2.5, size: 0.55, life: 1.4, gravity: -1, up: 1 });
     }
-    this.audio?.sfx?.('stunCast');
     this.fx.grade?.(0xffd0e6, 0.26);
     this.hud?.toast?.(astra.name, n ? `${n} foe${n > 1 ? 's' : ''} frozen for ${dur.toFixed(1)} s` : `Freezing ring: ${dur.toFixed(1)} s`, 1500);
   }
@@ -654,7 +649,6 @@ export class Powers {
       this.fx.grade?.(0xbfd4ff, 0.32, { ca: 0.45 });
       this.fx.hitStopPulse?.(0.07);
       this.onBigBlast?.();
-      this.audio?.sfx?.('bigThunder');
       this.hud?.toast?.(astra.name, 'MAHA THUNDER', 1500);
       return;
     }
@@ -669,7 +663,6 @@ export class Powers {
     this.destruction?.blast({ x: aim.x, y: gy, z: aim.z }, 4.2, astra, { scale: 0.75 });
     this.fx.flash(0xcfdfff, 0.3);
     this.fx.grade?.(0xbfd4ff, 0.18 + combo * 0.04, { ca: 0.22 });
-    this.audio?.sfx?.('thunder');
     this.hud?.toast?.(astra.name, combo > 1 ? `Thunder ×${combo}` : 'Thunder falls where you look', 900);
   }
 
@@ -687,7 +680,7 @@ export class Powers {
     // telegraph the blast area while the void charges
     this.fx?.groundTelegraph?.(gp, radius, astra.color, life);
     this.fx.grade?.(0xbfa8ff, 0.3);
-    this.blackHoles.open(sky, {
+    this.blackHoles.open(sky, { astraId: 'brahma',
       scale, life, color: 0xffe9b0,
       onBurst: (h) => {
         this._burst(new THREE.Vector3(gp.x, gy + 0.5, gp.z), astra, 1.6 + scale * 0.4, true);
@@ -700,15 +693,11 @@ export class Powers {
         this.destruction?.debrisRain?.(gp.x, gy, gp.z, 22 + (h.eaten || 0), { power: 1.0 + scale * 0.35, radius: radius * 0.4 });
         this.env?.react?.(gp.x, gp.z, radius * 0.85, { scorch: 0.75, flatten: 0.9, ember: 0.3 });
         this.fx.flash(0xfff0c8, 0.45);
-        this.audio?.sfx?.('gong');
-        this.audio?.sfx?.('bigThunder', { gain: 0.7 });
         this.player.camShake = Math.max(this.player.camShake, 1.2);
         this.fx.hitStopPulse?.(0.07);
         this.onBigBlast?.();
       },
     });
-    this.audio?.sfx?.('brahmastra');
-    this.audio?.sfx?.('blackhole');
     this.fx.flash(0x6a4a9a, 0.18);
     this.hud?.toast?.(astra.name, 'A black hole opens in the sky…', 1400);
   }
@@ -723,8 +712,6 @@ export class Powers {
     this.storm = { astra, center: gp.clone(), strikes: n, left: n, gap: dur / n, next: 0.12, radius, spread: mode === 'hold' ? 11 : 8, dmg };
     this.stormT = dur + 0.9;
     this.env?.setSky?.({ storm: 1, tintAmt: 0.75, tint: 0x3a4a72 });
-    this.audio?.sfx?.('stormLoop');
-    this.audio?.sfx?.('thunder');
     this.fx.flash(0x8fa8d8, 0.15);
     this.fx.grade?.(0xff5a3a, 0.26);
     // storm footprint telegraph (strikes land inside this ring)
@@ -758,13 +745,13 @@ export class Powers {
       const gy = terrainHeight(x, z);
       const ground = new THREE.Vector3(x, gy, z);
       this.fx.lightning([new THREE.Vector3(x + (Math.random() - 0.5) * 6, 30, z + (Math.random() - 0.5) * 6), new THREE.Vector3(x, 0.4, z)], s.astra);
+      this.audio?.attack({ type: 'impact', astra: 'rudra', position: ground });
       this.fx.astraBurst(ground, s.astra, { scale: 0.8, groundY: gy + 0.06 });
       this.nature?.shockDome(new THREE.Vector3(x, gy + 0.9, z), { radius: 3.6, life: 0.5, colors: [0xff4a3a, 0xffd0b0] });
       this.fx.sparkBurst(ground, { count: 30, color: 0xffb199, speed: 13, size: 0.6, life: 0.8, gravity: 10, up: 0.6 });
       this.fx.dustBurst({ x, y: gy + 0.3, z }, { count: 12, color: 0x7a6e64, speed: 6, size: 2.8, life: 1.6, up: 0.3 });
       this.aoe(ground, s.radius, s.dmg);
       this.destruction?.blast({ x, y: gy, z }, s.radius * 0.9, s.astra, { scale: 0.7 });
-      this.audio?.sfx?.('thunder', { gain: 0.85 });
       this.fx.grade?.(0xff6a4a, 0.16, { ca: 0.18 });
       this.fx.hitStopPulse?.(0.03);
       this.player.camShake = Math.max(this.player.camShake, 0.55);
@@ -830,11 +817,11 @@ export class Powers {
     // pooled light only — a new PointLight here would change the scene's light
     // count and recompile every material's shader on each cast
     this.fx?._acquireLight?.(0xffb040, 34 * scale, 16 * scale, origin.x, origin.y + 0.4, origin.z, 0.85);
-    this.flying.push({
+    const flightSound = this.audio?.attack({ type: 'flight', astra: 'anjalika', position: origin });
+    this.flying.push({ sound: flightSound,
       group: g, pos: origin.clone(), dir, speed: 92, travelled: 0, range: origin.distanceTo(target) + 3,
       target: target.clone(), astra, scale, dmg: 90 * scale + (mode === 'hold' ? 20 : 0), radius: 4.6 * scale, trailT: 0, lightT: 0,
     });
-    this.audio?.sfx?.('anjalika');
     this.player.camShake = Math.max(this.player.camShake, 0.9);
     this.player.fovPunch = -7;
     this.fx.flash(0xffe0a0, 0.25);
@@ -852,6 +839,7 @@ export class Powers {
       a.pos.addScaledVector(a.dir, step);
       a.travelled += step;
       a.group.position.copy(a.pos);
+      a.sound?.move(a.pos);
       a.group.rotation.z += dt * 6;
       // pooled light rides with the arrow (refreshed cheaply, never re-created)
       a.lightT -= dt;
@@ -895,12 +883,11 @@ export class Powers {
         this.destruction?.blast({ x: a.target.x, y: gy, z: a.target.z }, a.radius * 1.15, astra, { scale: big ? 1.5 : 1.2 });
         this.fx.flash(0xffe8b0, 0.5);
         this.fx.slowMoPulse?.(0.35, 0.4);
-        this.audio?.sfx?.('bigThunder', { gain: 0.75 });
-        this.audio?.sfx?.('gong');
         this.player.camShake = Math.max(this.player.camShake, 1.4);
         this.fx.grade?.(0xffc060, 0.3, { haze: 0.5 });
         this.fx.hitStopPulse?.(0.075);
         this.onBigBlast?.();
+        a.sound?.stop();
         this.scene.remove(a.group); // geometry + materials are shared via _anjAssets()
         this.flying.splice(i, 1);
       }
@@ -913,7 +900,6 @@ export class Powers {
     this.pashupata.begin();
     this.pashupata.addPoint(this.groundPoint());
     this.player.startSwing(1.4);
-    this.audio?.sfx?.('pashupataDraw');
   }
 
   _endDraw() {
@@ -1055,12 +1041,10 @@ export class Powers {
       this.fx.pulseRing(new THREE.Vector3(end.x, ey, end.z), 3.4 * power, 0xd7b3ff, 0.6, ey);
     }
     const mid = pts[(pts.length / 2) | 0];
+    this.audio?.attack({ type: 'impact', astra: 'pashupata', position: mid, power });
     const my = Math.max(0.1, terrainHeight(mid.x, mid.z) + 0.09);
     this.fx.pulseRing(new THREE.Vector3(mid.x, my, mid.z), 6.2 * power, 0xbf94ff, 0.7, my);
 
-    this.audio?.sfx?.('pashupataCut');
-    if (cutFoes || cutArrows || cutSnakes) this.audio?.sfx?.('slash', { gain: 1 });
-    if (cutArrows || cutBuildings) this.audio?.sfx?.('boulderBreak', { gain: 0.8 });
     this.fx.flash(0xfff4e2, 0.68);
     this.fx.grade?.(0x9d6bff, 0.42, { ca: 0.4 });
     this.fx.hitStopPulse?.(0.11);
@@ -1086,9 +1070,6 @@ export class Powers {
     const power = mode === 'hold' ? 0.5 + q * 0.5 : 0;
     this.env?.setSky?.({ dark: 1, storm: 1, tintAmt: 0.95, tint: 0x1a0a16 });
     this.env?.setStars?.(1);
-    this.audio?.sfx?.('brahmashira');
-    this.audio?.sfx?.('voidGaze');
-    this.audio?.sfx?.('stormLoop');
     this.fx.flash(0x3a1a4a, 0.25);
     this.fx.grade?.(0xc86bff, 0.42);
     this.fx?.groundTelegraph?.(gp, 13.5, astra.color, 1.9);
@@ -1102,13 +1083,12 @@ export class Powers {
         clamp(gp.z + Math.sin(a) * r, -60, 60),
       );
       const color = k % 2 ? 0xff8a5c : 0xc86bff;
-      this.blackHoles.open(pos, {
+      this.blackHoles.open(pos, { astraId: 'brahmashira',
         scale: 0.95 + (k === 0 ? 0.35 : 0) + power * 0.25,
         life: 1.55 + k * 0.16 + power * 0.4,
         color,
         onBurst: (h) => {
           left--;
-          this.audio?.sfx?.('abyssRoar', { gain: 0.8 });
           const off = new THREE.Vector3((Math.random() - 0.5) * 4.5, 0, (Math.random() - 0.5) * 4.5);
           const p = new THREE.Vector3(target.x + off.x, gy, target.z + off.z);
           this._burst(new THREE.Vector3(p.x, gy + 0.5, p.z), astra, 1.35 + power * 0.3, true);
@@ -1117,7 +1097,6 @@ export class Powers {
           this.aoe(target, 10.5, 21 + power * 8);
           this.destruction?.blast({ x: p.x, y: gy, z: p.z }, 8.5, astra, { scale: 0.95 + power * 0.25 });
           this.destruction?.debrisRain?.(p.x, gy, p.z, 8 + (h.eaten || 0), { power: 0.85, radius: 5 });
-          this.audio?.sfx?.('bigThunder', { gain: 0.65 });
           this.player.camShake = Math.max(this.player.camShake, 1.1);
           if (left <= 0) {
             // final blast on the mark
@@ -1132,9 +1111,6 @@ export class Powers {
             this.env?.react?.(target.x, target.z, 13, { scorch: 0.85, flatten: 1, ember: 0.4 });
             this.fx.flash(0xffd8c0, 0.6);
             this.fx.slowMoPulse?.(0.45, 0.35);
-            this.audio?.sfx?.('voidScream');
-            this.audio?.sfx?.('gong');
-            this.audio?.sfx?.('bigThunder');
             this.env?.setStars?.(0);
             this.fx.hitStopPulse?.(0.1);
             this.onBigBlast?.();
