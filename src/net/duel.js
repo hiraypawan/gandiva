@@ -12,6 +12,7 @@ export class OnlineDuel {
     this.a = arena; this.status = status; this.unsub = []; this.closed = false;
     this.role = 0; this.round = 0; this.tick = 0; this.seq = 0; this.lastShot = [-10, -10];
     this.hp = [100, 100]; this.lastSeen = performance.now(); this.cooldown = 0;
+    this.remoteTarget = new THREE.Vector3(); this.remotePrevious = new THREE.Vector3();
   }
   async connect(code, host) {
     this.role = host ? 0 : 1;
@@ -101,7 +102,11 @@ export class OnlineDuel {
     };
     // Reuse the existing humanoid bow assets, not a parallel renderer.
     this.bow = this.remote.rig.bow.clone(true);
-    this.bow.traverse(o => { if (o.isLine && o.geometry) o.geometry = o.geometry.clone(); });
+    this.bow.traverse(o => {
+      if (o.isLine && o.geometry) { o.geometry = o.geometry.clone(); this.bowString = o.geometry; }
+      o.castShadow = o.receiveShadow = false;
+    });
+    this.nockedArrow = this.bow.children.find(o => o.isGroup);
     this.bow.position.set(-.24, -.28, -.7); this.bow.rotation.set(0, Math.PI, 0);
     a.player.view.add(this.bow);
     a.hud.showHUD(true); a.hud.showRoster(true);
@@ -152,7 +157,7 @@ export class OnlineDuel {
     if (this.role === 0 && key !== this.healthKey) { this.healthKey = key; this.send({ t: 'health', hp: this.hp }); }
     if (local < a.player.hp) a.fx.damageTaken();
     a.player.hp = local; a.player.dead = local <= 0;
-    this.remote.hp = remote; this.remote._drawBar?.();
+    if (this.remote.hp !== remote) { this.remote.hp = remote; this.remote._drawBar?.(); }
     if (remote <= 0 && !this.remote.dead) this.remote.die();
     a.hud.updatePlayer(a.player); a._updateRoster();
     if (local <= 0 || remote <= 0) {
@@ -180,12 +185,17 @@ export class OnlineDuel {
       if (this.role === 0) this.fire(0, q); else this.send({ t: 'shot', q });
     }
     this.wasHeld = held;
-    this.bow.position.z = -.7 + (this.draw || 0) * .12;
+    const draw = this.draw || 0;
+    this.bow.position.z = -.7 + draw * .12;
+    const string = this.bowString?.attributes.position;
+    if (string) { string.setZ(1, .02 - draw * .34); string.needsUpdate = true; }
+    if (this.nockedArrow) { this.nockedArrow.visible = draw > 0; this.nockedArrow.position.z = -draw * .42; }
     const target = this.targetPose;
     if (target) {
-      const prev = this.remote.pos.clone();
-      this.remote.pos.lerp(new THREE.Vector3(target[0], target[1] - 1.7, target[2]), 1 - Math.exp(-18 * dt));
-      this.remote.vel.copy(this.remote.pos).sub(prev).multiplyScalar(1 / Math.max(.001, dt));
+      this.remotePrevious.copy(this.remote.pos);
+      this.remoteTarget.set(target[0], target[1] - 1.7, target[2]);
+      this.remote.pos.lerp(this.remoteTarget, 1 - Math.exp(-18 * dt));
+      this.remote.vel.copy(this.remote.pos).sub(this.remotePrevious).multiplyScalar(1 / Math.max(.001, dt));
       this.remote.yaw = target[3] + Math.PI;
       this.remote.aiming = target[5] > 0;
       this.remote.aimPose = this.remote.aiming ? 1 : 0; this.remote.aimDraw = target[5];
