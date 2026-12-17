@@ -91,3 +91,52 @@ resolution dynamically to hold 60 fps, and `?quality=low|medium|high` in the URL
 - `src/ui/hud.js` — HUD and screens
 
 See `AGENTS.md` for agent/development conventions.
+
+
+## Online bow duel (experimental)
+
+Choose **Play Online**, then **Host a Room**. Share the generated link with one
+opponent. Opening a link with `?room=CODE` prefills Join; tap **Join Room** to
+connect. On desktop, click the field if pointer lock needs another gesture.
+Hold left mouse / touch STRIKE to draw, release to shoot; move, focus, dodge
+and parry using the existing controls. Both players have 100 HP. This first
+online mode is a bow duel: the twelve complex astras and AI team battles remain
+in the unchanged offline modes. Fight Again opens a new lobby, not an in-room
+rematch. Main Menu leaves the room; Exit stops rendering/audio and shows a
+Play Again screen (browsers generally cannot close their own tabs).
+
+The online module lazy-loads pinned Trystero 0.27.0 from esm.sh, using public
+Nostr signaling relays and STUN. Gameplay then travels over direct WebRTC.
+No owner-operated server, account, API key or extra npm dependency is needed.
+This is **not** literally zero third-party infrastructure: signaling, STUN
+and the CDN are external, and strict NAT/CGNAT networks may require TURN.
+There are no bundled TURN credentials, no guaranteed connectivity and no host
+migration. Anyone possessing a room code can attempt to join; use it with a
+trusted opponent. This is casual peer-hosted play, not cheat-resistant ranked
+multiplayer. Backgrounding or pausing suspends play; both players resume.
+
+### Validation and test checklist
+
+`npm install`, `npm test`, `npm run build`, then `npm run dev -- --host`.
+The added Node tests cover packet validation, shot bounds, host authority and
+idempotent cleanup. Static JavaScript parsing was checked during authoring;
+**the game, build, new tests, WebRTC and audio have not been executed or heard
+in the authoring browser**. These checks must pass before merging.
+
+1. Use two visible browser windows (not a background tab), host in one and
+   join its link in the other. Test on two real devices over Wi-Fi as well.
+   Camera/mouse pointer lock requires the focused window. Phone LAN access
+   may need an HTTPS preview for secure browser APIs.
+2. Verify movement/aim, charged shots, HP/results, parry/dodge, duplicate-click
+   protection, leaving, timeout, pause/resume and creating another room.
+3. Repeat on iPhone/iPad Safari and Android Chrome: simultaneous move + drag
+   + STRIKE, rotation/URL-bar resizing, audio first tap, mute, menu and exit.
+4. In solo, try all twelve astras and each charge/impact. On headphones check
+   front/back/left/right/distance, avoid excessive volume and tune the bass mix
+   by ear. Procedural sound quality and mobile CPU/GPU cost remain unmeasured.
+5. Burn a patch, then cast Brahmastra/Brahmashira again: burnt/yellow/regrown
+   patches must remain still, while fresh grass detaches as shrinking, rotating
+   tufts. Start another battle and confirm grass/history reset.
+
+See [implementation notes](docs/online-multiplayer.md) for architecture and
+trade-offs. Do not merge until the device/build checks above are complete.
