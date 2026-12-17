@@ -1,0 +1,19 @@
+{
+  "name": "Astra Yug — Shastra Astra Arena",
+  "short_name": "Astra Yug",
+  "description": "First-person mythic arena fighter: twelve astras, gada strikes and 1v1, 2v2, 5v5 battles in a Treta-Dwapar war.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070403",
+  "theme_color": "#070403",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

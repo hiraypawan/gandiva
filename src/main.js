@@ -3,25 +3,34 @@ import { Renderer } from './core/renderer.js';
 import { Input } from './core/input.js';
 import { Environment } from './world/env.js';
 import { Player } from './combat/player.js';
-import { Boss } from './combat/boss.js';
 import { ArrowSystem } from './combat/arrows.js';
 import { FXDirector } from './fx/fx.js';
 import { AudioEngine } from './audio/audio.js';
 import { ElephantHerd } from './army/elephants.js';
 import { HUD, Screens } from './ui/hud.js';
-import { Duel, GAME } from './core/duel.js';
-import { clamp } from './core/math.js';
+import { Arena, ARENA_STATE } from './arena/arena.js';
+import { TitleVFX } from './arena/titlevfx.js';
+import { Destruction } from './world/destruction.js';
+import { NatureFX } from './fx/nature.js';
 
 const canvas = document.createElement('canvas');
 canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none';
 document.getElementById('app').appendChild(canvas);
 
-const gfx = new Renderer(canvas, { quality: 'high' });
+// Quality is picked from the GPU and screen size ('auto'), then the dynamic
+// resolution scaler adapts further while playing.
+const gfx = new Renderer(canvas, { quality: 'auto' });
 const scene = new THREE.Scene();
 gfx.setScene(scene);
 
 const input = new Input(canvas);
 const audio = new AudioEngine();
+// iOS/Android audio needs the context created/resumed inside a real user
+// gesture (touch, click or key). Do it on the very first interaction.
+const unlockAudio = () => { try { audio.init(); audio.resume(); } catch { /* ignore */ } };
+window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+window.addEventListener('keydown', unlockAudio, { capture: true });
 const env = new Environment(scene, { renderer: gfx.renderer, camera: gfx.camera, gfx });
 
 const fx = new FXDirector(scene, { renderer: gfx, camera: gfx.camera, audio });
@@ -31,72 +40,239 @@ gfx.setAOExclude(env.aoExclude);
 const player = new Player(scene, gfx.camera, {
   fx,
   audio,
-  onEvent: (type) => {
-    if (type === 'bowDraw') audio.sfx('bowDraw');
+  onEvent: (type, data) => {
+    if (type === 'focusOn') audio.sfx('focusOn');
     if (type === 'dodge') audio.sfx('dodge');
+    if (type === 'jump') audio.sfx('jump');
+    if (type === 'land') {
+      audio.sfx('land');
+      // dust puff under the feet on landing
+      const gy = 0.08;
+      fx.dustBurst({ x: player.pos.x, y: gy + 0.1, z: player.pos.z }, { count: 8, color: 0xa08c6c, speed: 2.4, size: 1.4, life: 0.8, up: 0.25, spread: 0.7 });
+      fx.pulseRing(new THREE.Vector3(player.pos.x, gy, player.pos.z), 1.7, 0xd9c08a, 0.32, gy);
+    }
+    if (type === 'step') {
+      const run = !!data?.run;
+      audio.sfx('step', { gain: run ? 0.95 : 0.55 });
+      if (run) fx.dustBurst({ x: player.pos.x, y: 0.1 + player.feetY, z: player.pos.z }, { count: 2, color: 0x9a8768, speed: 1.2, size: 1.1, life: 0.55, up: 0.18, spread: 0.4 });
+    }
+    if (type === 'parry') audio.sfx('parryReady', { gain: 0.7 });
+    if (type === 'playerHit') {
+      audio.sfx('hurt');
+      fx.damageTaken();
+    }
   },
 });
 
 const hud = new HUD();
 hud.showHUD(false);
+if (input.touchMode) hud.setTouchMode(true);
 const screens = new Screens();
 
-const boss = new Boss(scene, new THREE.Vector3(0, 0, -9), {
-  fx,
-  audio,
-  gfx,
-  onHitPlayer: (move) => duel?.onBossDamage(move),
-  onEvent: (type, data) => duel?.onBossEvent(type, data),
-  onFireArrow: (opts) => arrows.spawn({
-    origin: opts.origin, dir: opts.dir, speed: opts.speed, power: opts.power,
-    damage: opts.damage, fromBoss: true, kind: 'normal', astra: null,
-  }),
-});
+const destruction = new Destruction(scene, { env, fx, audio, camera: gfx.camera, gfx });
+const nature = new NatureFX(scene, { fx, camera: gfx.camera });
 
 const arrows = new ArrowSystem(scene, {
-  env, boss, player, fx, audio,
-  onBossHit: (arrow) => duel?.onBossHitArrow(arrow),
-  onPlayerHit: (arrow) => duel?.onBossArrowHit(arrow),
+  env, fx, audio, destruction,
+  onBossHit: () => {},
+  onPlayerHit: (arrow) => arena?.onPlayerHit(arrow),
+  onFighterHit: (arrow, target) => arena?.onFighterHit(arrow, target),
+  onAstraGround: (point, astra) => arena?.onAstraGround(point, astra),
+  getCombatants: () => arena?.combatants ?? [],
 });
 
-const duel = new Duel({
-  scene, player, boss, fx, audio, hud, screens, env, camera: gfx.camera, arrows,
+const titleVfx = new TitleVFX(scene, { center: new THREE.Vector3(10.5, 6.6, -14) });
+titleVfx.setVisible(true);
+
+const arena = new Arena({
+  scene, player, fx, audio, hud, screens, env, camera: gfx.camera, arrows, input, titleVfx, destruction, nature,
 });
-duel.canvasLock = () => input.requestLock();
+arena.canvasLock = () => input.requestLock();
 
 const elephants = new ElephantHerd(scene, { uTime: { value: 0 }, count: 7 });
+arena.elephants = elephants; // big astras startle the herd
 
-canvas.addEventListener('click', () => { if (duel.state === GAME.FIGHT) input.requestLock(); });
-hud.root.addEventListener('click', () => {});
+canvas.addEventListener('click', () => { if (arena.state === ARENA_STATE.FIGHT) input.requestLock(); });
 document.addEventListener('pointerlockchange', () => {
-  if (!input.locked && duel.state === GAME.FIGHT) duel.pause();
+  if (!input.locked && arena.state === ARENA_STATE.FIGHT && !input.touchMode) arena.pause();
+});
+// Pointer lock needs a real user gesture. Request it inside the key event so
+// Enter-to-start and Esc-to-resume work without an extra click.
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter' && arena.state === ARENA_STATE.TITLE) input.requestLock();
+  if (e.code === 'Escape' && arena.state === ARENA_STATE.PAUSE) input.requestLock();
 });
 
-window.__gandiva = { gfx, scene, env, duel, player, boss, fx, arrows, input, elephants };
+// ---- mobile lifecycle: rotate hint, background pause, GL context loss -----
+const rotHint = document.createElement('div');
+rotHint.textContent = 'Rotate to landscape for the best view';
+rotHint.style.cssText = 'position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:55;padding:8px 16px;border-radius:18px;background:rgba(10,7,4,.84);border:1px solid rgba(215,168,59,.6);color:#f6e2b8;font:600 12px Cinzel,Georgia,serif;letter-spacing:.12em;text-align:center;pointer-events:none;display:none;max-width:88vw';
+document.body.appendChild(rotHint);
+function updateRotHint() {
+  const portrait = window.innerHeight > window.innerWidth * 1.08;
+  const show = input.touchMode && portrait && (arena.state === ARENA_STATE.FIGHT || arena.state === ARENA_STATE.PAUSE);
+  rotHint.style.display = show ? 'block' : 'none';
+}
+window.addEventListener('resize', updateRotHint);
+window.addEventListener('orientationchange', () => setTimeout(updateRotHint, 250));
+
+document.addEventListener('visibilitychange', () => {
+  updateRotHint();
+  if (document.hidden) {
+    if (arena.state === ARENA_STATE.FIGHT) arena.pause();
+    audio.ctx?.suspend?.();
+  } else if (arena.state === ARENA_STATE.FIGHT) {
+    audio.resume();
+  }
+});
+
+const glLost = document.createElement('div');
+glLost.textContent = 'Graphics context lost — restoring…';
+glLost.style.cssText = 'position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:#070403;color:#f6e2b8;font:700 16px Cinzel,Georgia,serif;letter-spacing:.14em;text-align:center;padding:20px';
+document.body.appendChild(glLost);
+window.addEventListener('webgl-lost', () => {
+  glLost.style.display = 'flex';
+  if (arena.state === ARENA_STATE.FIGHT) arena.pause();
+});
+
+window.__arena = { THREE, gfx, scene, env, arena, player, fx, arrows, audio, input, elephants, titleVfx, destruction, nature };
+
+// ---- optional performance overlay (?stats=1 or F3) -------------------------
+const statsEl = document.createElement('div');
+statsEl.style.cssText = 'position:fixed;left:8px;top:8px;z-index:60;font:11px/1.45 ui-monospace,Consolas,monospace;color:#e8f0e0;background:rgba(8,10,8,0.68);padding:6px 9px;border-radius:4px;white-space:pre;pointer-events:none;display:none';
+document.body.appendChild(statsEl);
+let statsOn = false;
+try { statsOn = new URLSearchParams(location.search).get('stats') === '1'; } catch { /* ignore */ }
+statsEl.style.display = statsOn ? 'block' : 'none';
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F3') { statsOn = !statsOn; statsEl.style.display = statsOn ? 'block' : 'none'; e.preventDefault(); }
+});
+// Light/program-count invariants: the fixed point-light pool + shader warmup
+// keep these constant during combat. Checked every 20th frame and logged once
+// in dev so a regression shows up immediately.
+const _inv = { lights: 0, programs: 0, ready: false, frame: 0, warned: 0, grew: 0 };
+function checkInvariants() {
+  if (arena.state !== ARENA_STATE.FIGHT) return;
+  let lights = 0;
+  scene.traverseVisible((o) => { if (o.isLight) lights++; });
+  const programs = gfx.renderer.info.programs.length;
+  if (!_inv.ready) { _inv.ready = true; _inv.lights = lights; _inv.programs = programs; return; }
+  if (lights !== _inv.lights && !_inv.warned) {
+    _inv.warned = 1;
+    console.warn('[invariants] visible light count changed mid-fight:', _inv.lights, '->', lights);
+  }
+  if (programs > _inv.programs + 2) {
+    // one-time first-use compiles are expected; re-baseline and only warn if it
+    // keeps growing (the per-cast recompile bug this invariant guards against)
+    _inv.programs = programs;
+    _inv.grew++;
+    if (_inv.grew > 4 && !_inv.warned) {
+      _inv.warned = 1;
+      console.warn('[invariants] shader programs keep growing during combat:', programs);
+    }
+  }
+}
+
+let _statT = 0;
+function updateStats(rawDt) {
+  if (!statsOn) return;
+  _statT -= rawDt;
+  if (_statT > 0) return;
+  _statT = 0.25;
+  const info = gfx.renderer.info;
+  let lights = 0;
+  scene.traverseVisible((o) => { if (o.isLight) lights++; });
+  const p = gfx.perf;
+  statsEl.textContent = [
+    `fps ${p.fps.toFixed(0)}   ${p.ms.toFixed(1)} ms`,
+    `scale ${p.scale.toFixed(2)}  tier ${p.tier}  dpr ${gfx.dpr.toFixed(2)}  ${gfx.quality}`,
+    `draws ${info.render.calls}  tris ${(info.render.triangles / 1000).toFixed(0)}k`,
+    `programs ${info.programs.length}  lights ${lights}  aa ${gfx.aaSamples > 0 ? gfx.aaSamples + 'x' : 'fxaa'}`,
+    `particles ${fx.sparks.count + fx.dust.count}`,
+  ].join('\n');
+}
 
 // ------------------------------------------------------------------ loop
 const timer = new THREE.Timer();
 let acc = 0;
+let gameTime = 0;
+let warmed = false;
+let warmGroup = null;
+let warmFrames = 0;
 const FIXED = 1 / 60;
 
 function frame(now) {
   requestAnimationFrame(frame);
   timer.update(now);
-  const rawDt = Math.min(0.05, timer.getDelta());
-  const time = timer.getElapsed();
+  // Timer can report a negative first delta (rAF timestamp predates the timer
+  // start). Clamp both ends so shake/slow-mo and the fixed step never go wild.
+  const rawDt = Math.max(0, Math.min(0.05, timer.getDelta()));
+  const fighting = arena.state === ARENA_STATE.FIGHT;
 
-  const ts = duel.state === GAME.FIGHT ? fx.timeScale : 1;
-  const dt = rawDt * ts;
-  acc += dt;
-  while (acc >= FIXED) {
-    duel.update(FIXED * ts, FIXED, input);
-    acc -= FIXED;
+  // Hit-stop freezes the fight for a few frames while screen shake/flash run on.
+  const ts = fighting ? (fx.hitStop > 0 ? 0 : fx.timeScale) : 1;
+  // Scaled simulation dt + accumulated game time: particles, shaders, wind,
+  // grass and destruction all slow together in slow-motion.
+  const simDt = rawDt * ts;
+  gameTime += simDt;
+
+  if (fighting) {
+    acc = Math.min(acc + simDt, FIXED * 5); // never spiral after a slow frame
+    // Edge-triggered input (T / Escape / Q / number keys) must be seen only
+    // once per frame even when several fixed sub-steps run.
+    let firstStep = true;
+    while (acc >= FIXED) {
+      arena.update(FIXED * ts, FIXED, firstStep ? input : input.repeatView());
+      firstStep = false;
+      acc -= FIXED;
+      if (arena.state !== ARENA_STATE.FIGHT) break;
+    }
+    // adaptive war drums + raga; intensity rises as the field empties and you bleed
+    const alive = arena.enemies.reduce((n, f) => n + (f.dead ? 0 : 1), 0);
+    const total = arena.enemies.length || 1;
+    const hpK = arena.player.hp / arena.player.maxHp;
+    const intensity = Math.min(1, Math.max(0.15, (1 - alive / total) * 0.65 + (1 - hpK) * 0.45));
+    if (arena.state === ARENA_STATE.FIGHT) audio.tickMusic(rawDt, intensity);
+  } else {
+    acc = 0;
+    arena.update(rawDt, rawDt, input);
   }
-  // fx keeps running at scaled speed so impacts slow down too
-  fx.update(rawDt * Math.max(ts, 0.25), time);
-  env.update(time, rawDt, gfx.camera);
-  elephants.update(time);
+
+  // fx timers run on real time, its particles/shaders on scaled game time
+  fx.update(rawDt, simDt, gameTime);
+  nature.update(simDt, gameTime);
+  destruction.update(simDt);
+  env.update(gameTime, rawDt, gfx.camera);
+  elephants.update(gameTime);
+  if (titleVfx.group.visible) titleVfx.update(rawDt, gameTime);
+  hud.setLockHint(arena.state === ARENA_STATE.FIGHT && !input.locked && !input.touchMode);
   input.endFrame();
-  gfx.render(scene, gfx.camera, time, rawDt);
+  gfx.render(scene, gfx.camera, gameTime, rawDt);
+  updateStats(rawDt);
+  if ((++_inv.frame % 20) === 0) checkInvariants();
+  if ((_inv.frame % 60) === 1) updateRotHint();
+
+  // One-time shader warmup: a hidden group holding every lazily built effect
+  // material is really rendered for two frames a few frames in (shadow maps
+  // and lights are initialised by then), then removed. The first cast of every
+  // astra reuses the compiled shader programs instead of stalling the frame.
+  if (!warmed && gfx._frame >= 3) {
+    warmed = true;
+    try {
+      const extra = [arena.blackHoles?._jetTemplate, ...Object.values(nature._tmpl || {})];
+      const anj = arena.powers?._anjAssets?.();
+      if (anj) extra.push(anj.gold, anj.flame, anj.flame2, anj.dark);
+      // first-use ground/impact materials so casting never compiles a shader mid-fight
+      if (destruction.craters?.[0]) extra.push(destruction.craters[0].bowl.material, destruction.craters[0].crack.material);
+      if (destruction.fissures?.[0]) extra.push(destruction.fissures[0].mesh.material);
+      if (arena.elements?.puddleMat) extra.push(arena.elements.puddleMat);
+      warmGroup = fx.prewarm(scene, extra);
+    } catch { /* warmup is best-effort */ }
+  }
+  if (warmGroup && ++warmFrames >= 2) {
+    scene.remove(warmGroup);
+    warmGroup.userData.geo?.dispose?.();
+    warmGroup = null;
+  }
 }
 frame();

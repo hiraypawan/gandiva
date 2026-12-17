@@ -1,0 +1,259 @@
+// Void rifts in the sky (Brahmastra: one, Brahmashira: five).
+// Each rift is a tall dark tear in the storm sky with twin polar jets,
+// streaming debris and a pooled light. Deliberately NO disc, photon ring,
+// accretion ring, vortex ring or halo sprite — those circular layers were both
+// the round "disc" seen in the sky and the heaviest additive overdraw in the
+// game. No per-hole PointLight either: adding lights changes the scene's light
+// count and forces three.js to recompile every material's shader on cast.
+
+import * as THREE from 'three';
+
+const JET_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+const JET_FRAG = /* glsl */`
+  uniform float uTime, uAlpha; uniform vec3 uColorA, uColorB;
+  varying vec2 vUv;
+  void main(){
+    float h = vUv.y;
+    float core = pow(1.0 - abs(vUv.x * 2.0 - 1.0), 3.0);
+    float pulse = 0.7 + 0.3 * sin(h * 22.0 - uTime * 18.0);
+    vec3 col = mix(uColorA, uColorB, core) + vec3(1.0) * core * core;
+    float a = core * pulse * pow(1.0 - h, 1.3) * smoothstep(0.0, 0.06, h) * uAlpha;
+    gl_FragColor = vec4(col * a * 2.2, a);
+  }
+`;
+
+const _pv = new THREE.Vector3(); // scratch for streaming particles
+
+export class BlackHoles {
+  constructor(scene, { fx, audio, env, destruction } = {}) {
+    this.scene = scene;
+    this.fx = fx;
+    this.audio = audio;
+    this.env = env;
+    this.destruction = destruction;
+    this.holes = [];
+    this._dark = 0;
+    this._storm = 0;
+
+    // shared geometries / materials (no per-cast allocation)
+    this._coreGeo = new THREE.SphereGeometry(0.8, 16, 12);
+    this._coreMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    this._jetGeo = new THREE.CylinderGeometry(0.03, 0.28, 5.6, 10, 1, true);
+    this._jetGeo.translate(0, 2.8, 0); // grows upward from the rift, flipped for the twin
+    this._jetTemplate = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uAlpha: { value: 1 },
+        uColorA: { value: new THREE.Color(0x8a5cff) }, uColorB: { value: new THREE.Color(0xfff0ff) },
+      },
+      vertexShader: JET_VERT, fragmentShader: JET_FRAG,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    });
+  }
+
+  /**
+   * Open a rift. opts: { scale, life (hover time before burst), color,
+   * onBurst(hole) }. The rift auto-bursts when life reaches 0 unless keepOpen.
+   */
+  open(pos, { scale = 1, life = 1.1, color = 0xffb060, onBurst = null, keepOpen = false } = {}) {
+    if (this.holes.length >= 8) this.burst(this.holes[0]);
+    const g = new THREE.Group();
+    const mats = [];
+    const addMat = (m) => { mats.push(m); return m; };
+
+    // event horizon: a tall narrow dark tear (no disc, no ring)
+    const core = new THREE.Mesh(this._coreGeo, this._coreMat);
+    core.scale.set(0.6, 1.9, 0.6);
+    g.add(core);
+    // soft charcoal shroud that swallows the sky immediately around the tear
+    const shroudMat = addMat(new THREE.MeshBasicMaterial({ color: 0x04020a, transparent: true, opacity: 0.82, depthWrite: false }));
+    const shroud = new THREE.Mesh(this._coreGeo, shroudMat);
+    shroud.scale.set(1.05, 2.6, 1.05);
+    shroud.renderOrder = 2;
+    g.add(shroud);
+
+    // twin polar jets
+    const jetUpMat = addMat(this._jetTemplate.clone());
+    jetUpMat.uniforms.uColorA.value.set(color);
+    const jetUp = new THREE.Mesh(this._jetGeo, jetUpMat);
+    jetUp.rotation.z = 0.16;
+    g.add(jetUp);
+    const jetDnMat = addMat(this._jetTemplate.clone());
+    jetDnMat.uniforms.uColorA.value.set(color);
+    const jetDn = new THREE.Mesh(this._jetGeo, jetDnMat);
+    jetDn.rotation.x = Math.PI;
+    jetDn.rotation.z = 0.16;
+    g.add(jetDn);
+
+    // light is borrowed from the fixed FX pool (never adds a new light to the scene)
+    this.fx?._acquireLight?.(color, 80 * scale, 44 * scale, pos.x, pos.y, pos.z, life + 0.5);
+
+    g.position.copy(pos);
+    g.scale.setScalar(0.01);
+    this.scene.add(g);
+    const h = {
+      g, core, shroud, jetUp, jetDn, mats,
+      pos: pos.clone(), scale, life, maxLife: life, t: 0,
+      color: new THREE.Color(color),
+      onBurst, keepOpen, burst: false, seed: Math.random() * 10, eaten: 0,
+    };
+    this.holes.push(h);
+    return h;
+  }
+
+  /** Burst one rift in place: big blast FX, then collapse. */
+  burst(h) {
+    if (!h || h.burst) return;
+    h.burst = true;
+    h.burstT = 0;
+    const p = h.pos;
+    const fx = this.fx;
+    if (fx) {
+      fx.sparkBurst(p, { count: 64, color: h.color.getHex(), speed: 20, size: 1.0, life: 1.2, gravity: 2, spread: 1.3 });
+      fx.sparkBurst(p, { count: 30, color: 0xffffff, speed: 28, size: 0.55, life: 0.7, gravity: 0 });
+      fx.sparkBurst(p, { count: 24, color: 0x9a5cff, speed: 9, size: 1.2, life: 1.5, gravity: -1, up: 0.4 });
+      fx.pulseRing(new THREE.Vector3(p.x, 0.12, p.z), 11 * h.scale, h.color.getHex(), 0.75, 0.1);
+      fx.flash(0xffffff, 0.5);
+      fx.flash(h.color.getHex(), 0.35);
+      fx.shake(1.1 * Math.min(1.6, h.scale));
+      fx.slowMoPulse(0.4, 0.32);
+    }
+    this.audio?.sfx?.('thunder');
+    this.audio?.sfx?.('bigThunder', { gain: 0.85 });
+    try { h.onBurst?.(h); } catch { /* listener error must not break FX */ }
+  }
+
+  update(dt, time) {
+    let dark = 0, storm = 0;
+    let vr = 0, vx = 0, vy = 16, vz = 0, vs = 0;
+    const nHoles = Math.max(1, this.holes.length);
+    for (let i = this.holes.length - 1; i >= 0; i--) {
+      const h = this.holes[i];
+      h.t += dt;
+      let s, fade = 1;
+      if (!h.burst) {
+        // grow in with a violent wobble, hover, then auto burst
+        const k = Math.min(1, h.t / 0.55);
+        const e = 1 - Math.pow(1 - k, 3);
+        s = (0.15 + 0.85 * e) * h.scale * (1 + 0.035 * Math.sin(time * 23 + h.seed));
+        if (h.t >= h.life && !h.keepOpen) this.burst(h);
+        dark = Math.max(dark, Math.min(1, h.t / 0.4) * (0.78 + 0.22 * h.scale));
+        storm = Math.max(storm, Math.min(1, h.t / 0.45));
+        // vacuum pull: vegetation bends in, dust and rocks lift off, time drags
+        const pk = Math.min(1, h.t / 0.35) * (0.85 + 0.15 * Math.sin(time * 9 + h.seed));
+        const pr = 30 * h.scale;
+        if (pk * h.scale > vs) { vs = pk * h.scale; vx = h.pos.x; vy = h.pos.y; vz = h.pos.z; vr = pr; }
+        // No slow-motion while a rift hovers: refreshing slow-mo every frame
+        // stretched the whole cast to 5+ seconds and made the game feel like it
+        // was lagging. Only the burst itself gets a brief slow beat (in burst()).
+        // debris and torn matter spiral in (only while the rift is open)
+        const d = this.destruction;
+        if (d?.suck && !h.burst) {
+          h.eaten += d.suck(h.pos.x, h.pos.y, h.pos.z, pr, dt, h.scale);
+        }
+        // dust, leaves and grass lift off the field and stream upward into the rift
+        if (Math.random() < dt * 30 / nHoles) {
+          const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * pr * 0.85;
+          const green = Math.random() < 0.45;
+          _pv.set(h.pos.x + Math.cos(a) * rr, 0.35 + Math.random() * 0.9, h.pos.z + Math.sin(a) * rr);
+          this.fx?.dustBurst?.(_pv, {
+            count: 1, color: green ? (Math.random() < 0.5 ? 0x4e9a34 : 0x77b24a) : 0x8a7a5c,
+            speed: 1.1, size: green ? 0.55 : 0.95, life: 1.5, up: 4.6, gravity: -3.4, spread: 0.7,
+          });
+        }
+      } else {
+        h.burstT += dt;
+        // the grip lets go at the burst: swallowed matter drops back and rains down
+        const bstr = Math.max(0, 1 - h.burstT / 0.12) * 0.35 * h.scale;
+        if (bstr > vs) { vs = bstr; vx = h.pos.x; vy = h.pos.y; vz = h.pos.z; vr = 26 * h.scale; }
+        // crush to a point, with one white-hot swell just before it vanishes
+        const k = Math.min(1, h.burstT / 0.38);
+        s = h.scale * (1 - k) * (1 + 0.8 * Math.sin(k * Math.PI));
+        fade = Math.max(0, 1 - k);
+        dark = Math.max(dark, Math.max(0, 1 - h.burstT / 0.9) * 0.72);
+        if (k >= 1) {
+          this.scene.remove(h.g);
+          for (const m of h.mats) m.dispose();
+          this.holes.splice(i, 1);
+          continue;
+        }
+      }
+      if (h.follow) h.pos.lerp(h.follow, Math.min(1, dt * 6));
+      h.g.position.copy(h.pos);
+      h.g.scale.setScalar(Math.max(0.01, s));
+      // the tear writhes, the shroud breathes and the twin jets pulse
+      h.core.scale.set(
+        0.6 * (1 + 0.06 * Math.sin(time * 17 + h.seed)),
+        1.9 * (1 + 0.05 * Math.sin(time * 11 + h.seed * 2)),
+        0.6 * (1 + 0.06 * Math.cos(time * 15 + h.seed)),
+      );
+      h.shroud.material.opacity = 0.82 * fade;
+      const ja = (0.72 + 0.28 * Math.sin(time * 21 + h.seed)) * fade;
+      h.jetUp.material.uniforms.uAlpha.value = ja;
+      h.jetDn.material.uniforms.uAlpha.value = ja;
+      h.jetUp.material.uniforms.uTime.value = time;
+      h.jetDn.material.uniforms.uTime.value = time;
+      const js = 1 + 0.22 * Math.sin(time * 9 + h.seed);
+      h.jetUp.scale.set(js, 1, js);
+      h.jetDn.scale.set(1 + 0.22 * Math.sin(time * 9 + h.seed + 1), 1, 1 + 0.22 * Math.sin(time * 9 + h.seed + 1));
+      // matter spiralling in: sparks orbit and get dragged toward the maw
+      if (!h.burst && Math.random() < dt * 22 / nHoles) {
+        const a = Math.random() * Math.PI * 2;
+        const r = (3.2 + Math.random() * 2.0) * h.scale;
+        _pv.set(
+          h.pos.x + Math.cos(a) * r,
+          h.pos.y + (Math.random() - 0.5) * 1.4 * h.scale,
+          h.pos.z + Math.sin(a) * r,
+        );
+        this.fx?.sparkBurst(_pv, { count: 2, color: Math.random() < 0.5 ? h.color.getHex() : 0xc9a0ff, speed: 1.4, size: 0.65, life: 1.1, gravity: 0, up: 0 });
+      }
+    }
+    this._dark = dark;
+    this._storm = storm;
+    // No rift is open: do NOT touch the sky every frame (other powers own it).
+    // Reset the sky exactly once when the last rift has closed.
+    if (!this.holes.length) {
+      if (this._wasOpen) {
+        this._wasOpen = false;
+        if (this.env) {
+          this.env.setVortex?.(0, 16, 0, 1, 0);
+          this.env.setSky?.({ dark: 0, storm: 0, tintAmt: 0, tint: 0xbfd6ee });
+        }
+        this.fx?.renderer?.setVision?.(0, 0);
+      }
+      return;
+    }
+    this._wasOpen = true;
+    // heavy-FX window: shadows and the planar mirror step down in cadence
+    this.fx?.renderer?.pulseHeavy?.(0.5);
+    if (this.env) {
+      if (vs > 0.01) this.env.setVortex?.(vx, vy, vz, vr, Math.min(1.25, vs));
+      else this.env.setVortex?.(0, 16, 0, 1, 0);
+      // drive the sky while any rift is open: night falls, purple storm swirls
+      if (this.env.setSky) this.env.setSky({
+        dark: Math.min(1, dark),
+        storm: Math.min(1, Math.max(storm, dark * 0.6)),
+        tintAmt: dark > 0.02 ? 0.92 : 0,
+        tint: dark > 0.02 ? 0x241038 : 0xbfd6ee,
+      });
+    }
+    const gfx = this.fx?.renderer;
+    if (gfx?.setVision) gfx.setVision(0, Math.min(1, dark * 0.78));
+  }
+
+  clear() {
+    for (const h of this.holes) {
+      this.scene.remove(h.g);
+      for (const m of h.mats) m.dispose();
+    }
+    this.holes.length = 0;
+    this._dark = 0;
+    this._wasOpen = false;
+    if (this.env) {
+      this.env.setSky({ dark: 0, storm: 0, tintAmt: 0, tint: 0xbfd6ee });
+      if (this.env.setVortex) this.env.setVortex(0, 16, 0, 1, 0);
+    }
+  }
+}

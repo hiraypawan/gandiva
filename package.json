@@ -1,7 +1,7 @@
 {
-  "name": "gandiva",
+  "name": "astra-yug",
   "version": "1.0.0",
-  "description": "Gandiva: a Mahabharata archery-action duel on the Kurukshetra field (Three.js/WebGL).",
+  "description": "Astra Yug: a Treta-Dwapar yuga shastra-astra arena fighter with 1v1, 2v2 and 5v5 team battles (Three.js/WebGL).",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

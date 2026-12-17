@@ -72,6 +72,7 @@ const ELE_VERT_HEAD = /* glsl */`
 attribute vec3 aPart;
 attribute float aPhase;
 uniform float uTime;
+uniform float uStartle;
 `;
 const ELE_VERT_DEFORM = /* glsl */`
 if (aPart.x > 0.5) {
@@ -87,13 +88,16 @@ if (aPart.x > 0.5) {
     transformed.x += a1 * 0.6 * k;
     transformed.z += a2 * 0.55 * k;
     transformed.y += abs(a1) * 0.16 * k;
+    // startled: the trunk lifts and curls up
+    transformed.y += uStartle * 1.5 * k;
+    transformed.z += uStartle * 0.25 * k;
   } else if (pid < 3.5) {
     // ears: flap around the shoulder hinge
     float sgn = pid < 2.5 ? -1.0 : 1.0;
     float px = sgn * 0.85;
     float pz = 2.25;
     float w = clamp((abs(transformed.x) - 0.6) / 1.1, 0.0, 1.0);
-    float ang = (sin(uTime * 1.35 + ph) * 0.3 + 0.12) * w * sgn;
+    float ang = (sin(uTime * 1.35 + ph) * 0.3 + 0.12) * w * sgn + uStartle * 0.42 * w * sgn;
     float c = cos(ang), s = sin(ang);
     float dx = transformed.x - px, dz = transformed.z - pz;
     transformed.x = px + dx * c + dz * s;
@@ -122,9 +126,10 @@ if (aPart.x > 0.5) {
 }
 `;
 
-function patchDeform(mat, uTime) {
+function patchDeform(mat, uTime, uStartle) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
+    shader.uniforms.uStartle = uStartle;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${ELE_VERT_HEAD}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${ELE_VERT_DEFORM}`);
@@ -183,22 +188,26 @@ export class ElephantHerd {
   constructor(scene, { count = 7, uTime } = {}) {
     this.scene = scene;
     this.uTime = uTime ?? { value: 0 };
+    this._uStartle = { value: 0 };
+    this._startleT = 0;
+    this._animT = 0;
+    this._lastT = null;
     const rng = mulberry32(99);
     const hide = elephantSkin();
     const silk = silkTexture('#7c1418', '#e8b552', 'silk-motif', 17);
 
     const hideMat = patchDeform(new THREE.MeshStandardMaterial({
       map: hide.map, bumpMap: hide.bump, bumpScale: 1.3, roughness: 0.86, metalness: 0.02,
-    }), this.uTime);
+    }), this.uTime, this._uStartle);
     const ivoryMat = patchDeform(new THREE.MeshStandardMaterial({
       color: 0xf0e4c6, roughness: 0.34, metalness: 0.05, emissive: 0x1c1608, emissiveIntensity: 0.2,
-    }), this.uTime);
+    }), this.uTime, this._uStartle);
     const goldMat = patchDeform(new THREE.MeshStandardMaterial({
       color: 0xd9a43a, roughness: 0.3, metalness: 0.92, envMapIntensity: 1.3,
-    }), this.uTime);
+    }), this.uTime, this._uStartle);
     const clothMat = patchDeform(new THREE.MeshStandardMaterial({
       map: silk, roughness: 0.78, metalness: 0.04, side: THREE.DoubleSide,
-    }), this.uTime);
+    }), this.uTime, this._uStartle);
 
     const hideBag = new MeshMerger({ attrs: ['aPart'] });
     const ivoryBag = new MeshMerger({ attrs: ['aPart'] });
@@ -368,16 +377,29 @@ export class ElephantHerd {
     this.update(0);
   }
 
+  /** Big astra blast: the herd startles, trumpets (trunk up) and stamps faster. */
+  startle(power = 1) {
+    this._startleT = Math.max(this._startleT, 0.9 + 0.8 * Math.min(1, power));
+  }
+
   update(t) {
     this.uTime.value = t;
+    // real dt from the absolute clock so the startle timer works across pauses
+    const dt = this._lastT === null ? 0 : Math.min(0.1, Math.max(0, t - this._lastT));
+    this._lastT = t;
+    this._startleT = Math.max(0, this._startleT - dt);
+    const wantS = this._startleT > 0 ? 1 : 0;
+    this._uStartle.value += (wantS - this._uStartle.value) * Math.min(1, dt * (wantS > this._uStartle.value ? 7 : 2.4));
+    this._animT += dt * (1 + this._uStartle.value * 2.6);
+    const at = this._animT;
     const d = this._dummy;
     for (let i = 0; i < this.elephants.length; i++) {
       const e = this.elephants[i];
-      const a = e.a0 + t * e.omega;
+      const a = e.a0 + at * e.omega;
       const x = Math.cos(a) * e.r, z = Math.sin(a) * e.r;
-      const bobY = Math.sin(t * e.bob + e.phase) * 0.055;
+      const bobY = Math.sin(at * e.bob + e.phase) * (0.055 + this._uStartle.value * 0.09);
       d.position.set(x, groundHeight(x, z) + bobY, z);
-      d.rotation.set(0, -a, Math.sin(t * e.sway + e.phase) * 0.018);
+      d.rotation.set(0, -a, Math.sin(at * e.sway + e.phase) * 0.018);
       d.scale.setScalar(e.scale);
       d.updateMatrix();
       for (const m of this.meshes) m.setMatrixAt(i, d.matrix);

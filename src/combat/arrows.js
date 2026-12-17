@@ -1,10 +1,25 @@
 // Arrows: procedural high-detail arrow meshes with metallic broadheads,
 // fletching, glowing astra cores, additive light trails, gravity ballistics
-// and collision resolution for the boss, the player, the ground and the shrine.
+// and collision resolution for the boss, the player, arena fighters, the ground and the shrine.
 
 import * as THREE from 'three';
 
 const GRAVITY = 9.8;
+
+// Camera-facing ribbon trail shader (a 1px LineBasicMaterial is near-invisible)
+const TRAIL_VERT = /* glsl */`
+  attribute float aFade;
+  varying float vFade;
+  void main(){ vFade = aFade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+const TRAIL_FRAG = /* glsl */`
+  uniform vec3 uColor; uniform float uOpacity;
+  varying float vFade;
+  void main(){
+    float a = pow(clamp(vFade, 0.0, 1.0), 1.6) * uOpacity;
+    gl_FragColor = vec4(uColor * a * 1.8, a);
+  }
+`;
 
 let _glow = null;
 function glowTex() {
@@ -51,8 +66,9 @@ function arrowGeos() {
 }
 
 export class Arrow {
-  constructor(scene, { origin, dir, speed = 40, power = 1, kind = 'normal', astra = null, damage = 10, fromBoss = false, homeTarget = null, fx = null }) {
+  constructor(scene, { origin, dir, speed = 40, power = 1, kind = 'normal', astra = null, damage = 10, fromBoss = false, fromFighter = null, team = null, homeTarget = null, fx = null, camera = null }) {
     this.scene = scene;
+    this.camera = camera;
     this.pos = origin.clone();
     this.prev = origin.clone();
     this.vel = dir.clone().normalize().multiplyScalar(speed);
@@ -62,6 +78,8 @@ export class Arrow {
     this.astra = astra;
     this.damage = damage;
     this.fromBoss = fromBoss;
+    this.fromFighter = fromFighter;
+    this.team = team;
     this.homeTarget = homeTarget;
     this.homing = !!homeTarget;
     this.fx = fx;
@@ -124,9 +142,10 @@ export class Arrow {
         this.extraGlowMats.push(coreMat);
       }
       this.extraGlowMats.push(glowMat);
-      this.light = new THREE.PointLight(c, astra ? 34 : 7, astra ? 10 : 5, 2);
-      this.light.position.z = 0.3;
-      g.add(this.light);
+      // No per-arrow PointLight: adding/removing a light changes the scene's
+      // light count and forces three.js to recompile every material (the cast
+      // lag spike). Astra arrows borrow one pooled flash at launch instead.
+      if (astra && fx?._acquireLight) fx._acquireLight(c, 26, 10, origin.x, origin.y, origin.z, 0.5);
     }
 
     g.position.copy(this.pos);
@@ -134,24 +153,36 @@ export class Arrow {
     scene.add(g);
     this.mesh = g;
 
-    // Trail ribbon (triangle strip via BufferGeometry Line)
-    const maxTrail = 26;
+    // Camera-facing ribbon trail (2 verts per trail point, fading toward the tail)
+    const maxTrail = 18;
     this.maxTrail = maxTrail;
-    this.trailArr = new Float32Array(maxTrail * 3);
-    this.trailCount = 0;
-    this.trailGeo = new THREE.BufferGeometry();
-    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailArr, 3).setUsage(THREE.DynamicDrawUsage));
-    this.trailGeo.setDrawRange(0, 0);
+    this.tailPos = new Float32Array(maxTrail * 2 * 3);
+    this.tailFade = new Float32Array(maxTrail * 2);
+    const tIdx = [];
+    for (let i = 0; i < maxTrail - 1; i++) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      tIdx.push(a, c, b, b, c, d);
+    }
+    const tGeo = new THREE.BufferGeometry();
+    tGeo.setAttribute('position', new THREE.BufferAttribute(this.tailPos, 3).setUsage(THREE.DynamicDrawUsage));
+    tGeo.setAttribute('aFade', new THREE.BufferAttribute(this.tailFade, 1).setUsage(THREE.DynamicDrawUsage));
+    tGeo.setIndex(tIdx);
+    tGeo.setDrawRange(0, 0);
+    tGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    this.trailGeo = tGeo;
     const trailColor = astra ? new THREE.Color(color) : (fromBoss ? new THREE.Color(0xff8a3a) : new THREE.Color(0xffe6b0));
     this.trailColor = trailColor;
-    this.trailMat = new THREE.LineBasicMaterial({
-      color: trailColor, transparent: true, opacity: astra ? 1.0 : (fromBoss ? 0.7 : 0.4),
-      blending: THREE.AdditiveBlending, depthWrite: false,
+    this.trailMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: trailColor }, uOpacity: { value: astra ? 1.0 : (fromBoss ? 0.7 : 0.42) } },
+      vertexShader: TRAIL_VERT, fragmentShader: TRAIL_FRAG,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     });
-    this.trail = new THREE.Line(this.trailGeo, this.trailMat);
+    this.trail = new THREE.Mesh(tGeo, this.trailMat);
     this.trail.frustumCulled = false;
+    this.trail.renderOrder = 6;
     scene.add(this.trail);
     this.trailPts = [];
+    this.trailWidth = astra ? 0.15 : (fromBoss ? 0.12 : 0.06);
   }
 
   update(dt) {
@@ -196,18 +227,33 @@ export class Arrow {
       }
     }
 
-    // trail points
+    // ribbon trail: rebuild the camera-facing strip from the recent path
     this.trailPts.unshift(this.pos.clone());
     if (this.trailPts.length > this.maxTrail) this.trailPts.pop();
-    for (let i = 0; i < this.trailPts.length; i++) {
-      this.trailArr[i * 3] = this.trailPts[i].x;
-      this.trailArr[i * 3 + 1] = this.trailPts[i].y;
-      this.trailArr[i * 3 + 2] = this.trailPts[i].z;
+    const pts = this.trailPts;
+    const n = pts.length;
+    const camPos = this.camera ? this.camera.position : this.pos;
+    const w0 = this.trailWidth;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const pa = pts[Math.max(0, i - 1)], pb = pts[Math.min(n - 1, i + 1)];
+      const tx = pb.x - pa.x, ty = pb.y - pa.y, tz = pb.z - pa.z;
+      const vx = camPos.x - p.x, vy = camPos.y - p.y, vz = camPos.z - p.z;
+      let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+      let sl = Math.hypot(sx, sy, sz);
+      if (sl < 1e-5) { sx = 1; sy = 0; sz = 0; sl = 1; }
+      const f = 1 - i / Math.max(1, n - 1);
+      const w = w0 * (0.3 + 0.7 * f);
+      const ox = sx / sl * w, oy = sy / sl * w, oz = sz / sl * w;
+      const o = i * 6;
+      this.tailPos[o] = p.x - ox; this.tailPos[o + 1] = p.y - oy; this.tailPos[o + 2] = p.z - oz;
+      this.tailPos[o + 3] = p.x + ox; this.tailPos[o + 4] = p.y + oy; this.tailPos[o + 5] = p.z + oz;
+      this.tailFade[i * 2] = f; this.tailFade[i * 2 + 1] = f;
     }
-    this.trailGeo.setDrawRange(0, this.trailPts.length);
+    this.trailGeo.setDrawRange(0, Math.max(0, n - 1) * 6);
     this.trailGeo.attributes.position.needsUpdate = true;
+    this.trailGeo.attributes.aFade.needsUpdate = true;
 
-    if (this.light) this.light.intensity = (this.astra ? 34 : 7) * Math.min(1, this.life * 2);
     if (this.life <= 0 || this.pos.y < -3) this.kill();
   }
 
@@ -227,19 +273,56 @@ export class Arrow {
 }
 
 export class ArrowSystem {
-  constructor(scene, { env, boss, player, fx, audio, onBossHit, onPlayerHit } = {}) {
+  constructor(scene, { env, boss, player, fx, audio, onBossHit, onPlayerHit, onFighterHit, getCombatants, destruction, onAstraGround } = {}) {
     this.scene = scene; this.env = env; this.boss = boss; this.player = player;
     this.fx = fx; this.audio = audio;
     this.onBossHit = onBossHit ?? (() => {});
     this.onPlayerHit = onPlayerHit ?? (() => {});
+    this.onFighterHit = onFighterHit ?? (() => {});
+    this.getCombatants = getCombatants ?? (() => []);
+    this.destruction = destruction ?? null;
+    this.onAstraGround = onAstraGround ?? (() => {});
     this.arrows = [];
     this.bossArrows = [];
   }
 
+  // body-centre height used for combatant hit tests
+  _centreY(c) {
+    return c.isPlayer ? c.pos.y - 0.25 : c.pos.y + 1.2;
+  }
+
+  _hitsCombatant(a, c) {
+    if (!c || c.dead) return false;
+    if (a.team !== null && c.team === a.team) return false;
+    const r = c.isPlayer ? 1.0 : 1.05;
+    const cy = this._centreY(c);
+    const r2 = r * r;
+    // swept test: arrows travel up to ~1m per sub-step, so test the whole
+    // segment to avoid tunnelling through a body
+    for (let i = 0; i <= 4; i++) {
+      const k = i / 4;
+      const px = a.prev.x + (a.pos.x - a.prev.x) * k;
+      const py = a.prev.y + (a.pos.y - a.prev.y) * k;
+      const pz = a.prev.z + (a.pos.z - a.prev.z) * k;
+      const dx = px - c.pos.x, dy = py - cy, dz = pz - c.pos.z;
+      if (dx * dx + dy * dy + dz * dz < r2) return true;
+    }
+    return false;
+  }
+
   spawn(opts) {
-    const a = new Arrow(this.scene, { fx: this.fx, ...opts });
+    const a = new Arrow(this.scene, { fx: this.fx, camera: this.fx?.camera ?? null, ...opts });
     (opts.fromBoss ? this.bossArrows : this.arrows).push(a);
     return a;
+  }
+
+  /** Swap-remove dead arrows in place (no per-frame array allocation). */
+  _compact(list) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!list[i].dead) continue;
+      list[i] = list[list.length - 1];
+      list.pop();
+    }
   }
 
   _groundAt(x, z) {
@@ -267,6 +350,7 @@ export class ArrowSystem {
           if (a.astra) {
             this.fx?.impact('fire', p, a, { scale: 1.6 });
             this.fx?.astraBurst(p, a.astra, { scale: 0.8 });
+            this.onAstraGround(p, a.astra);
           } else {
             this.fx?.impact(isBossArrow ? 'fire' : 'ground', p, a);
           }
@@ -275,8 +359,47 @@ export class ArrowSystem {
           continue;
         }
 
+        // destructible buildings around the field
+        if (this.destruction && a.pos.y < 12 && a.pos.y > -0.5) {
+          const b = this.destruction.hitTest(a.pos);
+          if (b) {
+            const p = a.pos.clone();
+            if (a.astra) {
+              this.fx?.impact('fire', p, a, { scale: 1.4 });
+              this.fx?.astraBurst(p, a.astra, { scale: 0.8 });
+              this.onAstraGround(p, a.astra);
+            } else {
+              this.fx?.impact('stone', p, a);
+            }
+            this.audio?.sfx?.('hitGround');
+            this.destruction.damage(b, a.astra ? 999 : 22, p, a.astra, p);
+            a.kill();
+            continue;
+          }
+        }
+
+        // team-battle: any fighter arrow vs. hostile combatants
+        if (a.fromFighter || a.team !== null) {
+          const foes = this.getCombatants();
+          let struck = null;
+          for (const c of foes) {
+            if (this._hitsCombatant(a, c)) { struck = c; break; }
+          }
+          if (struck) {
+            if (struck.isPlayer) {
+              this.onPlayerHit(a);
+            } else {
+              this.fx?.impact('flesh', a.pos.clone(), a, { scale: 1 });
+              this.audio?.sfx?.('hitFlesh');
+              this.onFighterHit(a, struck);
+            }
+            a.kill();
+            continue;
+          }
+        }
+
         // boss hit by player arrows
-        if (!isBossArrow && this.boss && !this.boss.dead) {
+        if (!isBossArrow && !a.fromFighter && this.boss && !this.boss.dead) {
           const chestY = this.boss.phase === 3 ? 1.4 : 2.5;
           const dx = a.pos.x - this.boss.pos.x, dz = a.pos.z - this.boss.pos.z;
           const horiz = Math.hypot(dx, dz);
@@ -317,8 +440,8 @@ export class ArrowSystem {
         }
       }
     }
-    this.arrows = this.arrows.filter((a) => !a.dead);
-    this.bossArrows = this.bossArrows.filter((a) => !a.dead);
+    this._compact(this.arrows);
+    this._compact(this.bossArrows);
   }
 
   clear() {
