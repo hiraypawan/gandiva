@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { Renderer } from './core/renderer.js';
 import { Input } from './core/input.js';
 import { Environment } from './world/env.js';
+import { ArenaLandmarks } from './world/arena.js';
 import { Player } from './combat/player.js';
-import { Boss } from './combat/boss.js';
+import { ArenaRival } from './combat/rival.js';
 import { ArrowSystem } from './combat/arrows.js';
 import { FXDirector } from './fx/fx.js';
 import { AudioEngine } from './audio/audio.js';
@@ -23,6 +24,7 @@ gfx.setScene(scene);
 const input = new Input(canvas);
 const audio = new AudioEngine();
 const env = new Environment(scene, { renderer: gfx.renderer, camera: gfx.camera, gfx });
+const arena = new ArenaLandmarks(scene);
 
 const fx = new FXDirector(scene, { renderer: gfx, camera: gfx.camera, audio });
 // grass / flowers / petals are excluded from the GTAO depth+normal prepass
@@ -30,6 +32,7 @@ const fx = new FXDirector(scene, { renderer: gfx, camera: gfx.camera, audio });
 gfx.setAOExclude(env.aoExclude);
 const player = new Player(scene, gfx.camera, {
   fx,
+  arena,
   audio,
   onEvent: (type) => {
     if (type === 'bowDraw') audio.sfx('bowDraw');
@@ -41,8 +44,9 @@ const hud = new HUD();
 hud.showHUD(false);
 const screens = new Screens();
 
-const boss = new Boss(scene, new THREE.Vector3(0, 0, -9), {
+const boss = new ArenaRival(scene, new THREE.Vector3(0, 0, -9), {
   fx,
+  arena,
   audio,
   gfx,
   onHitPlayer: (move) => duel?.onBossDamage(move),
@@ -54,13 +58,13 @@ const boss = new Boss(scene, new THREE.Vector3(0, 0, -9), {
 });
 
 const arrows = new ArrowSystem(scene, {
-  env, boss, player, fx, audio,
+  env, arena, boss, player, fx, audio,
   onBossHit: (arrow) => duel?.onBossHitArrow(arrow),
   onPlayerHit: (arrow) => duel?.onBossArrowHit(arrow),
 });
 
 const duel = new Duel({
-  scene, player, boss, fx, audio, hud, screens, env, camera: gfx.camera, arrows,
+  scene, player, boss, fx, audio, hud, screens, env, arena, camera: gfx.camera, arrows,
 });
 duel.canvasLock = () => input.requestLock();
 
@@ -72,7 +76,7 @@ document.addEventListener('pointerlockchange', () => {
   if (!input.locked && duel.state === GAME.FIGHT) duel.pause();
 });
 
-window.__gandiva = { gfx, scene, env, duel, player, boss, fx, arrows, input, elephants };
+window.__astrafall = { gfx, scene, env, arena, duel, player, boss, fx, arrows, input, elephants };
 
 // ------------------------------------------------------------------ loop
 const timer = new THREE.Timer();
@@ -95,6 +99,7 @@ function frame(now) {
   // fx keeps running at scaled speed so impacts slow down too
   fx.update(rawDt * Math.max(ts, 0.25), time);
   env.update(time, rawDt, gfx.camera);
+  arena.update(rawDt, time);
   elephants.update(time);
   input.endFrame();
   gfx.render(scene, gfx.camera, time, rawDt);

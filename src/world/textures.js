@@ -1,4 +1,4 @@
-// Procedural PBR-ish texture library for Gandiva.
+// Procedural material and surface texture helpers for the arena world.
 // Everything is painted onto canvases at boot: leaf atlases, bark, sandstone,
 // wood, skin, silk, scale mail, footprints. No external image assets needed.
 
@@ -570,7 +570,7 @@ export function armorTextures() {
     const gr = g.createLinearGradient(0, 0, 0, h);
     gr.addColorStop(0, '#b8873a'); gr.addColorStop(0.5, '#9c6f2c'); gr.addColorStop(1, '#7c5520');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    // overlapping scales (fish-scale / kavaca pattern)
+    // overlapping scale-like armor pattern
     const rows = 12, cols = 12, sw = w / cols, sh = h / rows;
     for (let r = 0; r <= rows; r++) {
       for (let c = 0; c <= cols; c++) {

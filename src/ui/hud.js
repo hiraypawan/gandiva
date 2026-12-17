@@ -29,8 +29,8 @@ const css = `
   .bar .hp { background: linear-gradient(90deg, #7a1a10, #d0442c 60%, #ff7a4a); }
   .bar .hp.ghost { background: #f2d9a0; opacity: .5; transition: transform .9s ease-out; }
   .bar .prana { background: linear-gradient(90deg, #2c6a8a, #5fc1d6); }
-  .bar .tejas { background: linear-gradient(90deg, #8a5a10, #f0c050, #fff2c0); }
-  .bar .karma { background: linear-gradient(90deg, #5a1a4a, #b0489a, #ffb0e6); }
+  .bar .focus-energy { background: linear-gradient(90deg, #8a5a10, #f0c050, #fff2c0); }
+  .bar .momentum { background: linear-gradient(90deg, #5a1a4a, #b0489a, #ffb0e6); }
   .bar .tick { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 19px, rgba(0,0,0,.35) 19px 20px); }
 
   /* astra hotbar */
@@ -126,19 +126,50 @@ const css = `
     transition: opacity .6s; }
   .screen.hidden { opacity: 0; pointer-events: none; }
   .screen.title { align-items: flex-start; text-align: left;
-    padding: 0 clamp(26px, 7vw, 112px); justify-content: center;
-    background: linear-gradient(90deg, rgba(10,9,7,.84) 0%, rgba(10,9,7,.66) 26%, rgba(10,9,7,.34) 48%, rgba(10,9,7,.06) 68%, rgba(10,9,7,0) 84%); }
-  .screen.title .fade-in { max-width: 640px; }
-  .screen.title h2 { margin: 0 0 10px; color: #ffc76a; letter-spacing: .36em; font-size: clamp(12px, 1.2vw, 16px); }
-  .screen.title h1 { font: 900 clamp(56px, 9.2vw, 132px) 'Cinzel', serif; letter-spacing: .08em; line-height: .95; margin: 0;
-    color: #f9e9c4; text-shadow: 0 4px 26px rgba(0,0,0,.62), 0 0 70px rgba(255,168,70,.28); }
-  .screen.title .lore { margin: 24px 0 0; max-width: 480px; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.62; color: #efdcb8; text-shadow: 0 2px 10px rgba(0,0,0,.8); }
-  .screen.title .menuline { justify-content: flex-start; margin-top: 34px; gap: 12px; flex-wrap: wrap; }
-  .screen.title .hintline { text-align: left; }
-  .screen.title button { padding: 14px 34px; font-size: 15px; letter-spacing: .2em; border-radius: 2px; }
-  .screen.title #btn-play { background: linear-gradient(#e0a23a, #a86a1c); color: #1b1006; border-color: #ffe2a0;
-    box-shadow: 0 6px 26px rgba(255,160,50,.35), inset 0 1px 0 rgba(255,255,255,.4); text-shadow: none; }
-  .screen.title #btn-play:hover { background: linear-gradient(#f2b64c, #c07c24); box-shadow: 0 8px 34px rgba(255,180,70,.55), inset 0 1px 0 rgba(255,255,255,.5); }
+    padding: 18px clamp(22px, 7vw, 112px); justify-content: center; overflow: hidden auto;
+    background: linear-gradient(90deg, rgba(6,8,14,.94) 0%, rgba(7,9,15,.82) 31%, rgba(7,9,15,.42) 58%, rgba(7,9,15,.06) 82%), radial-gradient(ellipse at 70% 52%, rgba(29,103,111,.15), transparent 48%); }
+  .screen.title::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.28;
+    background: repeating-linear-gradient(0deg, transparent 0 79px, rgba(173,222,207,.075) 80px), repeating-linear-gradient(90deg, transparent 0 79px, rgba(173,222,207,.075) 80px);
+    mask-image:linear-gradient(90deg,#000,transparent 86%); }
+  .screen.title .fade-in { position:relative; z-index:2; max-width:720px; padding:clamp(20px,3.2vw,42px); border:1px solid rgba(156,224,212,.18);
+    background:linear-gradient(125deg,rgba(9,17,22,.78),rgba(10,15,20,.48)); box-shadow:0 24px 90px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.05); backdrop-filter:blur(12px); }
+  .screen.title .title-kicker { display:flex; align-items:center; gap:12px; margin-bottom:18px; font:600 10px 'Cinzel',serif; letter-spacing:.32em; color:#8fd7ca; }
+  .screen.title .title-kicker::before { content:''; width:30px; height:1px; background:#8fd7ca; box-shadow:0 0 12px #69d5c4; }
+  .screen.title h2 { margin:0 0 12px; color:#9fd9cf; letter-spacing:.3em; font-size:clamp(11px,1vw,14px); }
+  .screen.title h1 { font:900 clamp(48px,7.4vw,98px) 'Cinzel',serif; letter-spacing:.055em; line-height:.92; margin:0;
+    color:#f5f2dc; background:linear-gradient(100deg,#fff9df 8%,#c9e7d7 48%,#e8b970 90%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    filter:drop-shadow(0 4px 20px rgba(62,208,191,.15)); }
+  .screen.title .title-rule { width:min(360px,70%); height:1px; margin:20px 0 0; background:linear-gradient(90deg,#8fd7ca,rgba(143,215,202,0)); }
+  .screen.title .lore { margin:18px 0 0; max-width:495px; font-size:clamp(15px,1.25vw,18px); line-height:1.55; color:#d8e2d6; text-shadow:0 2px 10px rgba(0,0,0,.8); }
+  .screen.title .mode-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:26px; max-width:590px; }
+  .screen.title .mode-card { position:relative; display:flex; flex-direction:column; align-items:flex-start; min-height:94px; padding:14px 16px; text-align:left; border:1px solid rgba(173,222,207,.25); border-radius:3px;
+    background:linear-gradient(135deg,rgba(33,63,65,.7),rgba(12,21,26,.88)); color:#edf2df; transition:transform .24s,border-color .24s,box-shadow .24s,background .24s; overflow:hidden; }
+  .screen.title .mode-card::after { content:''; position:absolute; inset:auto -30% -60% 20%; height:90px; background:radial-gradient(ellipse,rgba(105,213,196,.2),transparent 68%); transition:transform .4s; }
+  .screen.title .mode-card:hover,.screen.title .mode-card:focus-visible { transform:translateY(-3px); border-color:#9fe8d9; box-shadow:0 10px 32px rgba(40,176,164,.18); outline:none; }
+  .screen.title .mode-card.primary { border-color:rgba(232,185,112,.64); background:linear-gradient(135deg,rgba(106,77,42,.66),rgba(24,24,22,.92)); }
+  .screen.title .mode-card.primary:hover,.screen.title .mode-card.primary:focus-visible { border-color:#ffe0a1; box-shadow:0 10px 34px rgba(219,157,75,.22); }
+  .screen.title .mode-name { z-index:1; font:700 14px 'Cinzel',serif; letter-spacing:.12em; }
+  .screen.title .mode-meta { z-index:1; margin-top:8px; font:13px 'Cormorant Garamond',serif; letter-spacing:.035em; color:#b8cdc2; }
+  .screen.title .title-actions { margin-top:12px; }
+  .screen.title .title-actions button { padding:9px 2px; border:0; background:none; color:#9fd9cf; font-size:11px; letter-spacing:.17em; box-shadow:none; }
+  .screen.title .title-actions button:hover { color:#fff1c2; transform:translateX(3px); }
+  .screen.title .hintline { text-align:left; font-size:9px; letter-spacing:.16em; }
+  .screen.title .title-sigil { position:absolute; z-index:1; width:min(44vw,510px); aspect-ratio:1; left:min(58vw,calc(100% - 540px)); top:50%; transform:translateY(-50%); pointer-events:none; opacity:.72; }
+  .title-sigil .orbit { position:absolute; inset:9%; border:1px solid rgba(132,219,207,.26); border-radius:50%; box-shadow:0 0 32px rgba(82,197,185,.08),inset 0 0 32px rgba(82,197,185,.05); animation:sigilSpin 44s linear infinite; }
+  .title-sigil .orbit::before,.title-sigil .orbit::after { content:''; position:absolute; border:1px solid rgba(220,184,121,.25); inset:13%; transform:rotate(45deg); }
+  .title-sigil .orbit::after { transform:rotate(-45deg); border-color:rgba(132,219,207,.28); }
+  .title-sigil .core { position:absolute; inset:35%; display:grid; place-items:center; border:1px solid rgba(229,190,123,.52); background:radial-gradient(circle,rgba(189,148,79,.28),rgba(28,62,63,.15) 55%,transparent 70%); clip-path:polygon(50% 0,94% 24%,100% 50%,76% 94%,50% 100%,6% 76%,0 50%,24% 6%); animation:corePulse 4s ease-in-out infinite; }
+  .title-sigil .core::after { content:'✦'; color:#f1d69a; font:clamp(28px,5vw,56px) serif; text-shadow:0 0 28px rgba(255,221,151,.8); }
+  .title-sigil .node { position:absolute; width:8px; height:8px; border-radius:50%; background:#b8f3df; box-shadow:0 0 18px 5px rgba(102,230,202,.55); }
+  .title-sigil .node.n1 { top:11%; left:49%; }.title-sigil .node.n2 { right:11%; top:49%; background:#f2c77e; box-shadow:0 0 18px 5px rgba(242,199,126,.45); }
+  .title-sigil .node.n3 { bottom:11%; left:49%; }.title-sigil .node.n4 { left:11%; top:49%; background:#f2c77e; box-shadow:0 0 18px 5px rgba(242,199,126,.45); }
+  .screen.title button { padding:12px 20px; font-size:14px; letter-spacing:.16em; border-radius:2px; }
+  .screen.title #btn-play { background:linear-gradient(120deg,#e5c27d,#b3864d); color:#111a18; border-color:#fff0c4; text-shadow:none; }
+  .screen.title #btn-play:hover { background:linear-gradient(120deg,#ffe5a4,#cda164); }
+  @keyframes sigilSpin { to { transform:rotate(360deg); } }
+  @keyframes corePulse { 0%,100% { transform:scale(.94); filter:brightness(.85); } 50% { transform:scale(1.04); filter:brightness(1.3); } }
+  @media (max-width:760px) { .screen.title { padding:16px; }.screen.title .fade-in { max-width:540px; padding:22px; }.screen.title .title-sigil { opacity:.22; width:80vw; left:40vw; }.screen.title .mode-grid { grid-template-columns:1fr; }.screen.title .mode-card { min-height:72px; } }
+  @media (prefers-reduced-motion:reduce) { .title-sigil .orbit,.title-sigil .core { animation:none; } .screen.title .mode-card { transition:none; } }
   .screen h1 { font: 900 clamp(38px, 7vw, 86px) 'Cinzel', serif; letter-spacing: .22em; margin: 0;
     color: #f6e2b8; text-shadow: 0 0 50px rgba(255,150,50,.35), 0 6px 16px rgba(0,0,0,.8); }
   .screen h2 { font: 500 clamp(16px, 2vw, 22px) 'Cinzel', serif; letter-spacing: .4em; color: #e8a35a; margin: 10px 0 0; }
@@ -154,7 +185,7 @@ const css = `
     max-width: 680px; margin-top: 30px; font-size: 15px; }
   .controls div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(215,168,59,.18); padding-bottom: 3px; }
   .controls b { font-family: 'Cinzel', serif; color: #f0c890; font-weight: 700; }
-  .screen .karma { margin-top: 18px; font-size: 15px; color: #c9a227; letter-spacing: .2em; font-family: 'Cinzel', serif; }
+  .screen .summary { margin-top: 18px; font-size: 15px; color: #c9a227; letter-spacing: .2em; font-family: 'Cinzel', serif; }
   .fade-in { animation: fadeIn .9s ease both; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 `;
@@ -167,8 +198,7 @@ function injectCSS() {
 
 const KEY_LABEL = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 const GLYPH = {
-  agni: '🔥', varuna: '💧', vayu: '🌪', naga: '🐍', gandharva: '🎭', sammohana: '🌀',
-  indra: '⚡', brahma: '☀️', rudra: '🌩', anjalika: '🏹', pashupata: '🔱', brahmashira: '💥',
+  cinderfall: '🔥', galeweave: '〰', 'mirage-ward': '◇',
 };
 
 export class HUD {
@@ -180,8 +210,8 @@ export class HUD {
     this.root.innerHTML = `
       <div class="hud-boss">
         <div class="boss-top">
-          <span class="boss-name">KARNA</span>
-          <span class="boss-title">Radheya · son of Surya</span>
+          <span class="boss-name">RIVAL</span>
+          <span class="boss-title">Arena challenger</span>
         </div>
         <div class="boss-bar"><div class="ghost"></div><div class="fill"></div></div>
         <div class="boss-phase"><i class="on"></i><i></i><i></i></div>
@@ -190,23 +220,23 @@ export class HUD {
       <div class="hud-cross"><div class="ring"></div><div class="d h"></div><div class="d v"></div><div class="dot"></div></div>
       <div class="hud-focus"><div class="f"></div></div>
 
-      <div class="hud-combo"><div class="n">0</div><div class="l">KARMA</div><div class="time"></div></div>
+      <div class="hud-combo"><div class="n">0</div><div class="l">MOMENTUM</div><div class="time"></div></div>
 
       <div class="hud-toast"><div class="big"></div><div class="sub"></div></div>
 
       <div class="hud-bottom-left">
-        <div class="hud-name"><span class="n cinzel">ARJUNA</span><span class="t">Savyasachi</span></div>
+        <div class="hud-name"><span class="n cinzel">WAYFINDER</span><span class="t">Arena combatant</span></div>
         <div class="bar"><div class="fill hp ghost"></div><div class="fill hp"></div><div class="tick"></div></div>
         <div class="bar"><div class="fill prana"></div></div>
-        <div class="bar"><div class="fill tejas"></div></div>
-        <div class="bar"><div class="fill karma"></div></div>
+        <div class="bar"><div class="fill focus-energy"></div></div>
+        <div class="bar"><div class="fill momentum"></div></div>
       </div>
 
       <div class="hud-hotbar"></div>
 
       <div class="hud-keys">
         <div><b>Mouse</b> aim · <b>LMB</b> draw &amp; loose · <b>RMB</b> parry</div>
-        <div><b>Space</b> dodge · <b>Shift</b> focus · <b>1–=</b> astras</div>
+        <div><b>Space</b> dodge · <b>Shift</b> focus · <b>1–3</b> techniques</div>
       </div>
     `;
 
@@ -224,8 +254,8 @@ export class HUD {
     this.hpFill = this.root.querySelector('.hp:not(.ghost)');
     this.hpGhost = this.root.querySelector('.hp.ghost');
     this.pranaFill = this.root.querySelector('.prana');
-    this.tejasFill = this.root.querySelector('.tejas');
-    this.karmaFill = this.root.querySelector('.karma');
+    this.focusEnergyFill = this.root.querySelector('.focus-energy');
+    this.momentumFill = this.root.querySelector('.momentum');
     this.hotbarEl = this.root.querySelector('.hud-hotbar');
 
     this._buildHotbar();
@@ -274,10 +304,10 @@ export class HUD {
     this.hpFill.style.transform = `scaleX(${hp})`;
     this.hpGhost.style.transform = `scaleX(${hp})`;
     this.pranaFill.style.transform = `scaleX(${p.prana / p.maxPrana})`;
-    this.tejasFill.style.transform = `scaleX(${p.tejas / 100})`;
-    this.karmaFill.style.transform = `scaleX(${p.karma / 100})`;
+    this.focusEnergyFill.style.transform = `scaleX(${p.focusEnergy / 100})`;
+    this.momentumFill.style.transform = `scaleX(${p.momentum / 100})`;
 
-    const combo = p.karma;
+    const combo = p.momentum;
     if (combo > 1) {
       this.comboEl.classList.add('show');
       this.comboN.textContent = Math.round(combo);
@@ -293,7 +323,7 @@ export class HUD {
 
   setOnTarget(v) { this.cross.classList.toggle('on-target', v); }
 
-  updateAstras(cooldowns, tejas) {
+  updateAstras(cooldowns, focusEnergy) {
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
       const cd = cooldowns[i] ?? 0;
@@ -307,7 +337,7 @@ export class HUD {
         s.cdtext.textContent = '';
         s.el.classList.add('ready');
       }
-      const locked = ASTRAS[i].cost > tejas;
+      const locked = ASTRAS[i].cost > focusEnergy;
       s.el.classList.toggle('locked', locked);
     }
   }
@@ -337,6 +367,7 @@ export class Screens {
     this.container = document.createElement('div');
     document.body.appendChild(this.container);
     this.onStart = null;
+    this.onTeams = null;
     this.onSkirmish = null;
     this.onResume = null;
     this.onRestart = null;
@@ -359,20 +390,24 @@ export class Screens {
   renderTitle() {
     this.state = 'title';
     const s = this._screen(`
+      <div class="title-sigil" aria-hidden="true"><div class="orbit"><i class="node n1"></i><i class="node n2"></i><i class="node n3"></i><i class="node n4"></i></div><div class="core"></div></div>
       <div class="fade-in">
-        <h2>THE FIELD OF KURUKSHETRA</h2>
-        <h1>GANDIVA</h1>
-        <p class="lore">“Karna and Arjuna, the two sons of the same sun, met upon the field.
-        One held the bow of a god; the other wore the armour of one.”</p>
-        <div class="menuline">
-          <button id="btn-play">DUEL KARNA</button>
-          <button id="btn-skirmish">SKIRMISH · KAURAVA ARCHERS</button>
-          <button id="btn-how">HOW TO FIGHT</button>
+        <div class="title-kicker">AN ORIGINAL MYTHIC ARENA · WORKING TITLE</div>
+        <h1>ASTRAFALL</h1>
+        <div class="title-rule"></div>
+        <p class="lore">Draw the bow. Read the tell. Turn the clash with elemental craft.
+        Shape a legend in a world still being forged.</p>
+        <div class="mode-grid" role="group" aria-label="Choose a prototype mode">
+          <button class="mode-card primary" id="btn-play"><span class="mode-name">PRACTICE DUEL</span><span class="mode-meta">Offline · one-on-one combat test</span></button>
+          <button class="mode-card" id="btn-teams"><span class="mode-name">TEAM ARENA · 2V2</span><span class="mode-meta">Offline bots · 1 player + 1 ally vs 2 rivals</span></button>
+          <button class="mode-card" id="btn-skirmish"><span class="mode-name">ARCHER SKIRMISH</span><span class="mode-meta">Offline legacy encounter · eight opponents</span></button>
         </div>
-        <p class="hintline">DUEL KARNA OR SURVIVE THE KAURAVA ARCHER LINE · HEADPHONES RECOMMENDED</p>
+        <div class="title-actions"><button id="btn-how">VIEW CONTROLS <span aria-hidden="true">↗</span></button></div>
+        <p class="hintline">OFFLINE 2V2 BOT PROTOTYPE · ONLINE PLAY AND 5V5 NOT IMPLEMENTED</p>
       </div>
     `, 'title');
     s.querySelector('#btn-play').onclick = () => this.onStart?.();
+    s.querySelector('#btn-teams').onclick = () => this.onTeams?.();
     s.querySelector('#btn-skirmish').onclick = () => this.onSkirmish?.();
     s.querySelector('#btn-how').onclick = () => this.renderHowTo();
   }
@@ -382,7 +417,7 @@ export class Screens {
     const s = this._screen(`
       <div class="fade-in">
         <h1 style="font-size:clamp(30px,4.5vw,54px)">HOW TO FIGHT</h1>
-        <h2>TWELVE ASTRAS · ONE BOW</h2>
+        <h2>ARCANE TECHNIQUES · ONE BOW</h2>
         <div class="controls">
           <div><span>Move</span><b>W A S D</b></div>
           <div><span>Look</span><b>MOUSE</b></div>
@@ -390,11 +425,11 @@ export class Screens {
           <div><span>Parry</span><b>RMB</b></div>
           <div><span>Dodge</span><b>SPACE</b></div>
           <div><span>Focus (slow aim)</span><b>SHIFT</b></div>
-          <div><span>Astras</span><b>1 2 3 4 5 6 7 8 9 0 - =</b></div>
+          <div><span>Techniques</span><b>1 CINDER · 2 GALE · 3 WARD</b></div>
           <div><span>Pause</span><b>ESC</b></div>
         </div>
-        <p class="lore">A perfect parry feeds <b>Tejas</b>, the fire that astras are made of.
-        Karna's strikes are telegraphed: read the tell, then answer it.</p>
+        <p class="lore">A perfect parry builds <b>Focus</b>, the energy used to cast techniques.
+        Your rival telegraphs attacks: read the tell, then answer it. This is an offline prototype.</p>
         <div class="menuline"><button id="btn-back">BACK</button></div>
       </div>
     `);
@@ -422,25 +457,40 @@ export class Screens {
     this.state = 'victory';
     const s = this._screen(`
       <div class="fade-in">
-        <h2>THE SUN SETS ON RADHEYA</h2>
+        <h2>THE RIVAL IS DEFEATED</h2>
         <h1 style="font-size:clamp(36px,6vw,74px)">VICTORY</h1>
-        <p class="lore">“The wheel sank into the earth, and the great archer fell.
-        Arjuna lowered Gandiva, and the field was quiet.”</p>
-        <p class="karma">${stats}</p>
+        <p class="lore">The final shot lands. The arena falls quiet—for now.</p>
+        <p class="summary">${stats}</p>
         <div class="menuline"><button id="btn-again">FIGHT AGAIN</button></div>
       </div>
     `);
     s.querySelector('#btn-again').onclick = () => this.onRestart?.();
   }
 
+  renderTeamResult(winner, stats) {
+    this.state = winner === 'blue' ? 'victory' : 'defeat';
+    const victory = winner === 'blue';
+    const s = this._screen(`
+      <div class="fade-in">
+        <h2>${victory ? 'YOUR TEAM HOLDS THE ARENA' : 'YOUR TEAM IS ELIMINATED'}</h2>
+        <h1 style="font-size:clamp(36px,6vw,74px)">${victory ? 'ROUND WON' : 'ROUND LOST'}</h1>
+        <p class="lore">${victory ? 'Good spacing, clear calls, clean shots. Queue another offline round.' : 'Regroup, watch the wind-up, and protect your teammate next round.'}</p>
+        <p class="summary">${stats}</p>
+        <div class="menuline"><button id="btn-again">PLAY AGAIN</button><button id="btn-menu">RETURN TO TITLE</button></div>
+      </div>
+    `);
+    s.querySelector('#btn-again').onclick = () => this.onRestart?.();
+    s.querySelector('#btn-menu').onclick = () => { window.location.reload(); };
+  }
+
   renderSkirmishVictory(stats) {
     this.state = 'victory';
     const s = this._screen(`
       <div class="fade-in">
-        <h2>THE KURUKSHETRA LINE HOLDS</h2>
+        <h2>THE ARENA LINE HOLDS</h2>
         <h1 style="font-size:clamp(36px,6vw,74px)">VICTORY</h1>
-        <p class="lore">The Kaurava volley breaks. The field is yours—for this encounter.</p>
-        <p class="karma">${stats}</p>
+        <p class="lore">The final volley breaks. The field is yours—for this encounter.</p>
+        <p class="summary">${stats}</p>
         <div class="menuline"><button id="btn-again">FIGHT AGAIN</button><button id="btn-menu">RETURN TO TITLE</button></div>
       </div>
     `);
@@ -454,8 +504,8 @@ export class Screens {
       <div class="fade-in">
         <h2>THE LINE HAS FALLEN</h2>
         <h1 style="font-size:clamp(36px,6vw,74px)">DEFEAT</h1>
-        <p class="lore">The Kaurava archers hold the field. Regroup and try again.</p>
-        <p class="karma">${stats}</p>
+        <p class="lore">The opposing line holds. Regroup and try again.</p>
+        <p class="summary">${stats}</p>
         <div class="menuline"><button id="btn-again">RETRY SKIRMISH</button></div>
       </div>
     `);
@@ -468,8 +518,8 @@ export class Screens {
       <div class="fade-in">
         <h2>THE SUN STILL BURNS</h2>
         <h1 style="font-size:clamp(36px,6vw,74px)">DEFEAT</h1>
-        <p class="lore">“The bow slipped from your hand. Karna stood over you, and the field was quiet.”</p>
-        <p class="karma">${stats}</p>
+        <p class="lore">Your rival takes the round. Study the tells and try again.</p>
+        <p class="summary">${stats}</p>
         <div class="menuline"><button id="btn-again">RISE AGAIN</button></div>
       </div>
     `);

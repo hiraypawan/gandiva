@@ -19,7 +19,6 @@ export function buildHumanoid({
   crown = true,
   quiver = true,
   bowColor = 0x6b4423,
-  isBoss = false,
 } = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -80,17 +79,7 @@ export function buildHumanoid({
   const pendant = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), goldMat);
   pendant.position.set(0, 0.2, 0.19);
   chest.add(pendant);
-  if (isBoss) {
-    // Karna's kavacha (sun armour) plates
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.21, 0.3, 12, 1, true), goldMat);
-    plate.position.y = 0.16;
-    plate.scale.set(1.05, 1, 0.82);
-    chest.add(plate);
-    const kundala = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 6, 14), goldMat);
-    kundala.position.set(0, 0.45, 0);
-    kundala.rotation.x = Math.PI / 2;
-    chest.add(kundala);
-  }
+
 
   // head
   const neck = new THREE.Group();
@@ -147,7 +136,7 @@ export function buildHumanoid({
     shoulder.position.set(0.25 * sx, 0.24, 0);
     chest.add(shoulder);
     // pauldron
-    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), isBoss ? goldMat : cloth2Mat);
+    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), cloth2Mat);
     pauldron.scale.set(1, 0.8, 1);
     shoulder.add(pauldron);
     const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.24, 4, 8), skinMat);

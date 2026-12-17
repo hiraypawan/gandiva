@@ -1,8 +1,7 @@
-// Kurukshetra at golden hour — high-fidelity procedural environment.
+// Original mythic-arena environment prototype.
 // Sky dome + PMREM IBL, shadowed sun rig, sculpted terrain, GPU grass & wild
-// flowers, high-poly trees, hazy mountain rings, distant palace skyline,
-// waving clan banners, ruined shrine with living flame, two distant armies,
-// golden dust motes, ground mist and circling kites.
+// flowers, high-poly trees, hazy mountain rings, distant skyline, motes, mist,
+// and circling kites. Faction-specific shrine/banner/army dressing is disabled.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -435,7 +434,7 @@ export class Environment {
       blank.needsUpdate = true;
       this.maskUniforms.uMask.value = blank;
     }
-    this.shrinePos = new THREE.Vector3(0, 0, -41);
+    this.shrinePos = null;
     this.sunDir = SUN_DIR.clone();
     this._tmp = new THREE.Vector3();
 
@@ -451,9 +450,7 @@ export class Environment {
     this._initTrees();
     this._initMountains();
     this._initSkyline();
-    this._initShrine();
-    this._initBanners();
-    this._initArmies();
+    // Legacy faction props remain as dormant builders while original map art is developed.
     this._initMotes();
     this._initMist();
     this._initBirds();

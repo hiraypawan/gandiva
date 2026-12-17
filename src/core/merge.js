@@ -1,6 +1,6 @@
 // Draw-call reduction helper: accumulates many small procedural geometries per
 // material and bakes them into one indexed BufferGeometry per material.
-// Rigid sub-assemblies (chariot, Karna's torso/head/arms, first-person bow rig)
+// Rigid sub-assemblies (rival limbs, torso, and first-person bow rig)
 // keep their animated group hierarchy, but each group draws a handful of merged
 // meshes instead of dozens of tiny ones.
 

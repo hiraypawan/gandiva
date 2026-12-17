@@ -1,4 +1,4 @@
-// Visual effects director for Gandiva.
+// Visual effects director for the arena combat prototype.
 // Owns: GPU point-sprite particle pools (additive sparks + soft dust),
 // composite astra detonations (plasma core, shockwave/mandala rings, light
 // pillar, embers, flash light), jagged lightning, surface impacts with
