@@ -1,10 +1,11 @@
 {
-  "name": "gandiva",
+  "name": "astrafall-prototype",
   "version": "1.0.0",
-  "description": "Gandiva: a Mahabharata archery-action duel on the Kurukshetra field (Three.js/WebGL).",
+  "description": "Astrafall: an original mythic fantasy combat prototype built with Three.js.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test",
     "preview": "vite preview"
   },
   "type": "module",

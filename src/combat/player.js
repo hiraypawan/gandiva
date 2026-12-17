@@ -1,5 +1,5 @@
-// First-person Arjuna: movement, dodge, parry, focus and the draw-and-loose
-// loop, plus a procedural high-poly first-person bow rig (Gandiva) with
+// First-person arena combatant: movement, dodge, parry, focus and the draw-and-loose
+// loop, plus a procedural first-person bow rig with
 // leather-wrapped riser, lacquered recurve limbs, gold fittings, moving
 // string and nocked arrow.
 
@@ -62,8 +62,8 @@ export class Player {
     // Stats
     this.hp = 100; this.maxHp = 100;
     this.prana = 100; this.maxPrana = 100;
-    this.tejas = 0; this.maxTejas = 100;
-    this.karma = 0; this.maxKarma = 100;
+    this.focusEnergy = 0; this.maxFocusEnergy = 100;
+    this.momentum = 0; this.maxMomentum = 100;
     this.comboTimer = 0;
     this.dead = false;
 
@@ -81,7 +81,7 @@ export class Player {
     // Camera
     this.pos = camera.position;
     this.pos.set(0, 1.7, 14);
-    this.yaw = 0;            // facing -Z (toward Karna)
+    this.yaw = 0;            // facing -Z (toward the rival)
     this.pitch = 0;
     this.camShake = 0;
     this.fovPunch = 0;
@@ -137,7 +137,7 @@ export class Player {
     this.camera.add(this.view);
 
     const bowRoot = new THREE.Group();
-    bowRoot.name = 'gandiva';
+    bowRoot.name = 'arena-bow';
     bowRoot.scale.setScalar(0.44);
     this.bowRoot = bowRoot;
     this.view.add(bowRoot);
@@ -226,7 +226,7 @@ export class Player {
     for (const dy of [-0.11, 0.11]) {
       bow.add(goldDim, new THREE.TorusGeometry(0.076, 0.012, 8, 20), -0.105 + dy * 0.45, -0.225 - dy * 0.28, 0.275 + dy * 0.28, 0.86 + Math.PI / 2, 0, 0.42);
     }
-    bow.build(bowRoot, { name: 'gandiva', castShadow: false, receiveShadow: false });
+    bow.build(bowRoot, { name: 'arena-bow', castShadow: false, receiveShadow: false });
 
     // ---- String: two segments tip->nock, drawn in view (camera) space so the
     // draw hand can pull back to the cheek while the bow stays at screen-left
@@ -406,19 +406,19 @@ export class Player {
   }
 
   // ================================================================ actions
-  spendTejas(amount) {
-    if (this.tejas < amount) return false;
-    this.tejas -= amount;
+  spendFocus(amount) {
+    if (this.focusEnergy < amount) return false;
+    this.focusEnergy -= amount;
     return true;
   }
 
-  addKarma(amount) {
-    this.karma = Math.min(this.maxKarma, this.karma + amount);
+  addMomentum(amount) {
+    this.momentum = Math.min(this.maxMomentum, this.momentum + amount);
     this.comboTimer = 3.0;
   }
 
-  addTejas(amount) {
-    this.tejas = Math.min(this.maxTejas, this.tejas + amount);
+  addFocus(amount) {
+    this.focusEnergy = Math.min(this.maxFocusEnergy, this.focusEnergy + amount);
   }
 
   takeDamage(amount, opts = {}) {
@@ -450,7 +450,7 @@ export class Player {
     if (this.parryTimer > 0) { this.parryTimer = Math.max(0, this.parryTimer - dt); this.parryAge += dt; }
     this.invulnerable = Math.max(0, this.invulnerable - dt);
     this.comboTimer = Math.max(0, this.comboTimer - dt);
-    if (this.comboTimer <= 0) this.karma = Math.max(0, this.karma - dt * 14);
+    if (this.comboTimer <= 0) this.momentum = Math.max(0, this.momentum - dt * 14);
     this.releaseKick = Math.max(0, this.releaseKick - dt * 4.5);
     this.parryKick = Math.max(0, this.parryKick - dt * 3.5);
     this.camShake = Math.max(0, this.camShake - dt * 2.6);
@@ -557,6 +557,12 @@ export class Player {
     if (r > this.radius) {
       this.pos.x *= this.radius / r;
       this.pos.z *= this.radius / r;
+    }
+    this.options.arena?.resolveXZ(this.pos, 0.48);
+    const resolvedR = Math.hypot(this.pos.x, this.pos.z);
+    if (resolvedR > this.radius) {
+      this.pos.x *= this.radius / resolvedR;
+      this.pos.z *= this.radius / resolvedR;
     }
 
     // footstep bob

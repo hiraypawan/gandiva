@@ -1,10 +1,10 @@
-// AAA-style WebGL2 renderer pipeline for Gandiva.
+// WebGL2 renderer pipeline for Astrafall.
 // WebGLRenderer (linear HDR scene) + EffectComposer:
 //   RenderPass -> GTAOPass (low-res contact AO) -> UnrealBloomPass ->
 //   CinematicPass (film grade, vignette, grain, CA, sharpen, damage/flash
 //   pulses, ACES tone mapping + sRGB output).
 // A shared low-resolution planar reflection (rendered from layer 2 objects:
-// sky, mountains, canopies, temple, Karna, elephants, banners…) feeds the
+// sky, arena architecture, terrain, vegetation, actors, and effects feeds the
 // puddles/wet-mud materials without the cost of full-scene SSR.
 // Dynamic resolution keeps the frame rate smooth on integrated GPUs without
 // permanently lowering visual fidelity.

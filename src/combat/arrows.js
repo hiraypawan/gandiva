@@ -51,7 +51,7 @@ function arrowGeos() {
 }
 
 export class Arrow {
-  constructor(scene, { origin, dir, speed = 40, power = 1, kind = 'normal', astra = null, damage = 10, fromBoss = false, homeTarget = null, fx = null }) {
+  constructor(scene, { origin, dir, speed = 40, power = 1, kind = 'normal', astra = null, damage = 10, fromBoss = false, homeTarget = null, teamId = null, fx = null }) {
     this.scene = scene;
     this.pos = origin.clone();
     this.prev = origin.clone();
@@ -64,6 +64,7 @@ export class Arrow {
     this.fromBoss = fromBoss;
     this.homeTarget = homeTarget;
     this.homing = !!homeTarget;
+    this.teamId = teamId;
     this.fx = fx;
     this.life = 4.5;
     this.dead = false;
@@ -227,12 +228,14 @@ export class Arrow {
 }
 
 export class ArrowSystem {
-  constructor(scene, { env, boss, player, fx, audio, onBossHit, onPlayerHit } = {}) {
-    this.scene = scene; this.env = env; this.boss = boss; this.player = player;
+  constructor(scene, { env, arena, boss, player, fx, audio, onBossHit, onPlayerHit } = {}) {
+    this.scene = scene; this.env = env; this.arena = arena; this.boss = boss; this.player = player;
     this.fx = fx; this.audio = audio;
     this.onBossHit = onBossHit ?? (() => {});
     this.onPlayerHit = onPlayerHit ?? (() => {});
     this.targets = [];
+    this.units = null;
+    this.onUnitHit = () => {};
     this.onTargetHit = () => {};
     this.arrows = [];
     this.bossArrows = [];
@@ -261,6 +264,12 @@ export class ArrowSystem {
         }
         a.update(dt);
         if (a.dead) continue;
+        if (this.arena?.segmentBlocked(a.prev, a.pos)) {
+          this.fx?.impact('stone', a.pos.clone(), a, { scale: a.astra ? 1.2 : 0.7 });
+          this.audio?.sfx?.('hitGround');
+          a.kill();
+          continue;
+        }
 
         // ground
         const gh = this._groundAt(a.pos.x, a.pos.z);
@@ -277,7 +286,31 @@ export class ArrowSystem {
           continue;
         }
 
-        // Generic combat targets (used by the offline skirmish encounter).
+        // Team mode: swept projectile collision against any opposing unit.
+        if (this.units && a.teamId) {
+          let hitUnit = null;
+          for (const unit of this.units) {
+            if (!unit.alive || unit.teamId === a.teamId || !unit.position) continue;
+            const sx = a.prev.x, sy = a.prev.y, sz = a.prev.z;
+            const vx = a.pos.x - sx, vy = a.pos.y - sy, vz = a.pos.z - sz;
+            const centerY = unit.centerY ?? 1.25;
+            const wx = unit.position.x - sx, wy = centerY - sy, wz = unit.position.z - sz;
+            const denom = vx * vx + vy * vy + vz * vz || 1;
+            const t = Math.max(0, Math.min(1, (wx * vx + wy * vy + wz * vz) / denom));
+            const dx = sx + vx * t - unit.position.x;
+            const dy = sy + vy * t - centerY;
+            const dz = sz + vz * t - unit.position.z;
+            const radius = unit.radius ?? 0.62;
+            if (dx * dx + dz * dz < radius * radius && Math.abs(dy) < 1.05) { hitUnit = unit; break; }
+          }
+          if (hitUnit) {
+            this.onUnitHit(hitUnit, a);
+            a.kill();
+            continue;
+          }
+        }
+
+        // Generic combat targets (used by the offline archer sandbox).
         if (!isBossArrow && this.targets?.length) {
           let hitTarget = null;
           for (const target of this.targets) {

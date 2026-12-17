@@ -175,8 +175,8 @@ export class AudioEngine {
         this.tone({ freq: NOTE(7), type: 'triangle', a: 0.02, d: 0.7, peak: 0.12 * gain, slide: NOTE(19) });
         break;
       }
-      case 'montra': {
-        // a low chant-like swell
+      case 'resonance': {
+        // a low harmonic swell
         [NOTE(0), NOTE(3), NOTE(7)].forEach((f, i) => this.tone({ freq: f, type: 'sawtooth', a: 0.25, d: 0.9, peak: 0.05 * gain, detune: (i - 1) * 7 }));
         break;
       }

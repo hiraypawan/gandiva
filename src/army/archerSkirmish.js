@@ -6,12 +6,13 @@ const FORMATION = [
   [-13, -25], [-5, -29], [5, -29], [13, -25],
 ];
 
-/** Small, readable offline encounter: eight Kaurava archers with a fair telegraph loop. */
-export class KauravaEncounter {
-  constructor(scene, { arrows, player, fx, audio, onDamagePlayer, onComplete } = {}) {
+/** Small, readable offline encounter: eight anonymous arena archers with fair telegraphed volleys. */
+export class ArcherSkirmish {
+  constructor(scene, { arrows, player, arena, fx, audio, onDamagePlayer, onComplete } = {}) {
     this.scene = scene;
     this.arrows = arrows;
     this.player = player;
+    this.arena = arena;
     this.fx = fx;
     this.audio = audio;
     this.onDamagePlayer = onDamagePlayer;
@@ -27,7 +28,7 @@ export class KauravaEncounter {
     for (let i = 0; i < FORMATION.length; i++) {
       const [x, z] = FORMATION[i];
       const rig = buildHumanoid({
-        skin: 0x8b5d42, cloth: 0xb78c45, cloth2: 0x702a20,
+        skin: 0x8b5d42, cloth: 0x477e79, cloth2: 0x243349,
         hair: 0x21160f, scale: 1.05, crown: false, quiver: true, bowColor: 0x69401f,
       });
       const root = rig.root;
@@ -106,6 +107,7 @@ export class KauravaEncounter {
         e.root.position.x -= (dx / dist) * Math.min(1, dt * 0.7);
         e.root.position.z -= (dz / dist) * Math.min(1, dt * 0.7);
       }
+      this.arena?.resolveXZ(e.root.position, 0.42);
       e.root.position.y = Math.max(0, this.scene.userData.heightAt?.(e.root.position.x, e.root.position.z) ?? 0);
 
       e.timer -= dt;
