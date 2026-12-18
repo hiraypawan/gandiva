@@ -14,6 +14,9 @@ const RATE = 1 / 15;
 const MAX_HIT = 220; // one packet can never claim more than this
 const MAX_POSE_JUMP = 16; // metres allowed between two poses inside one fresh sample
 const RESYNC_GAP_MS = 500; // after this long without a pose, accept the next one as a resync
+// Opposite delay/rate from the local Player so both sides of a duel heal alike.
+const REGEN_DELAY = 4.0;
+const REGEN_RATE = 4.5; // life per second after REGEN_DELAY quiet seconds
 
 export const validPose = p => Array.isArray(p) && p.length === 7 && p.every(Number.isFinite)
   && Math.abs(p[0]) <= 44 && Math.abs(p[2]) <= 44 && p[1] >= 1 && p[1] <= 9
@@ -33,6 +36,7 @@ export class OnlineDuel {
     this.localPaused = false; this.remotePaused = false;
     this.rematchLocal = false; this.rematchRemote = false;
     this.hp = [100, 100]; this.healthKey = '';
+    this.remoteHitAge = 99;
     this.pendingDamage = 0;
     this.lastSeen = performance.now(); this.lastPoseAt = 0;
     this.timers = new Set();
@@ -128,6 +132,7 @@ export class OnlineDuel {
     this.localPaused = this.remotePaused = false;
     this.rematchLocal = this.rematchRemote = false;
     this.hp = [100, 100]; this.healthKey = ''; this.pendingDamage = 0;
+    this.remoteHitAge = 99;
     this.tick = 0;
     a.introT = 0; a.peaceful = false;
     const remote = a.enemies[0];
@@ -141,8 +146,11 @@ export class OnlineDuel {
     // Guest: self-inflicted astra damage (Brahmashira) is reported too, otherwise
     // the host's next health message would simply undo it.
     if (this.role === 1) {
+      // The guest's health is owned by the host: no local regen, and any local
+      // damage (Brahmashira's self-cost) is reported instead of applied.
+      a.player.noRegen = true;
       const orig = a.player.takeDamage;
-      this._restoreTake = () => { a.player.takeDamage = orig; };
+      this._restoreTake = () => { a.player.takeDamage = orig; a.player.noRegen = false; };
       a.player.takeDamage = (dmg) => {
         const d = Math.max(0, Math.min(MAX_HIT, Number(dmg) || 0));
         if (d > 0 && this.started && !this.closed) this.pendingDamage = Math.min(MAX_HIT, this.pendingDamage + d);
@@ -194,12 +202,15 @@ export class OnlineDuel {
     if (remote) { remote.hitFlash = Math.max(remote.hitFlash || 0, 0.7); remote._applyMarks?.(); }
     if (this.role === 0) {
       this.hp[1] = Math.max(0, this.hp[1] - d);
+      this.remoteHitAge = 0;
       this.applyHealth();
     } else {
       // Batch: venom ticks and snake bites every frame must not flood the channel.
       this.pendingDamage = Math.min(MAX_HIT, this.pendingDamage + d);
     }
   }
+
+  roundHp() { return [r2(this.hp[0]), r2(this.hp[1])]; }
 
   /** Host: apply the damage the guest's astras dealt to us. */
   hostTakeHit(d) {
@@ -212,11 +223,11 @@ export class OnlineDuel {
     this.applyHealth();
   }
 
-  applyHealth() {
+  applyHealth(sendNow = true) {
     const a = this.a;
     const local = this.hp[this.role], remote = this.hp[1 - this.role];
     const key = this.hp.join(',');
-    if (this.role === 0 && key !== this.healthKey) { this.healthKey = key; this.send({ t: 'health', hp: this.hp }); }
+    if (sendNow && this.role === 0 && key !== this.healthKey) { this.healthKey = key; this.send({ t: 'health', hp: this.roundHp() }); }
     if (local < a.player.hp) { a.fx.damageTaken(); a.audio.sfx('hurt'); }
     a.player.hp = local; a.player.dead = local <= 0;
     if (this.remote.hp !== remote) { this.remote.hp = remote; this.remote._drawBar?.(); }
@@ -531,14 +542,25 @@ export class OnlineDuel {
     }
     a.arrows.update(dt);
     a._updateTargetHint?.();
-    if (this.role === 0) { this.hp[0] = p.hp; this.applyHealth(); }
+    if (this.role === 0) {
+      // The host also regenerates the guest's health (its own is healed by Player).
+      this.remoteHitAge += dt;
+      if (this.hp[1] < 100 && !this.remote.dead && this.remoteHitAge > REGEN_DELAY) {
+        this.hp[1] = Math.min(100, this.hp[1] + REGEN_RATE * dt);
+        this.remote.hp = this.hp[1]; this.remote._drawBar?.();
+      }
+      this.hp[0] = p.hp;
+      // No immediate packet here: regeneration would otherwise send 60×/s. The
+      // 15 Hz health tick below carries both totals; real hits still send at once.
+      this.applyHealth(false);
+    }
     a.hud.updatePlayer(p);
     a._updateRoster();
     this.tick += dt;
     if (this.tick >= RATE) {
       this.tick %= RATE;
       if (this.peer) this.pose.send(this.localPose(), { target: this.peer }).catch(() => {});
-      if (this.role === 0) this.send({ t: 'health', hp: this.hp });
+      if (this.role === 0) { this.healthKey = this.hp.join(','); this.send({ t: 'health', hp: this.roundHp() }); }
       else if (this.pendingDamage > 0) { this.send({ t: 'hit', d: r2(this.pendingDamage) }); this.pendingDamage = 0; }
     }
   }

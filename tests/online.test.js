@@ -126,9 +126,11 @@ test('begin routes damage through the network and leave restores offline damage'
   duel.begin();
   assert.notEqual(a.player.takeDamage, origPlayer);
   assert.notEqual(a.enemies[0].takeDamage, origRemote);
+  assert.equal(a.player.noRegen, true); // the host owns the guest's health, including regen
   duel.leave();
   assert.equal(a.player.takeDamage, origPlayer);
   assert.equal(a.enemies[0].takeDamage, origRemote);
+  assert.equal(a.player.noRegen, false);
 });
 
 test('disconnect closes the session once and ends it cleanly', () => {

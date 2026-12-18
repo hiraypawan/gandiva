@@ -27,6 +27,12 @@ export class Player {
     this.karma = 0; this.maxKarma = 100;
     this.comboTimer = 0;
     this.dead = false;
+    // Out-of-combat regeneration: after regenDelay seconds without taking damage
+    // the warrior recovers regenRate life per second, up to maxHp.
+    this.hitAge = 99;
+    this.regenDelay = 4.0;
+    this.regenRate = 4.5;
+    this.noRegen = false; // online guest: the host owns its health
 
     // State
     this.state = PLAYER_STATE.IDLE;
@@ -277,6 +283,7 @@ export class Player {
     if (this.dead) return;
     if (this.invulnerable > 0) return;
     this.hp = Math.max(0, this.hp - amount);
+    this.hitAge = 0; // any damage restarts the regeneration delay
     this.camShake = Math.max(this.camShake, opts.heavy ? 1.1 : 0.9);
     this.fovPunch = -3;
     this.dodgeCooldown = Math.max(this.dodgeCooldown, 0.1);
@@ -306,6 +313,11 @@ export class Player {
     this.castKick = Math.max(0, this.castKick - dt * 4.5);
     this.camShake = Math.max(0, this.camShake - dt * 2.6);
     if (this.stickPulse > 0) this.stickPulse = Math.max(0, this.stickPulse - dt * 2.4);
+    // ---- health regeneration: quiet for regenDelay seconds → life climbs back
+    this.hitAge += dt;
+    if (!this.noRegen && !this.dead && this.hp < this.maxHp && this.hitAge > this.regenDelay) {
+      this.hp = Math.min(this.maxHp, this.hp + this.regenRate * dt);
+    }
 
     // ---- focus (RMB hold): zoom + calm aim
     const wantFocus = !!mR && !this.dead;

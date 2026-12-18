@@ -39,6 +39,12 @@ at 15 Hz; the host's own player is read straight from player.hp every fixed step
 Guest self-damage (Brahmashira's 14 life) is reported the same way so the next
 health packet cannot undo it.
 
+Health regenerates after four seconds without damage at 4.5 life per second, up to
+100. The guest's Player has local regeneration disabled (player.noRegen) so the host
+is the only source of its health; the host applies the same delay and rate to the
+guest's total and lets the 15 Hz health tick carry it, while real hits still send a
+packet immediately.
+
 Every astra cast is sent once as a compact `cast` event: astra id, gesture mode,
 combo, charge, the resolved aim point and, for the ground-centred astras, the
 caster origin (or the slash endpoints for Pashupatastra). The caster resolves its

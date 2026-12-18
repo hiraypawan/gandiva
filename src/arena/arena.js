@@ -189,6 +189,7 @@ export class Arena {
   _resetPlayer() {
     const p = this.player;
     p.hp = p.maxHp; p.karma = 0; p.comboTimer = 0;
+    p.hitAge = 99; p.noRegen = false;
     p.dead = false; p.state = PLAYER_STATE.IDLE; p.stateT = 0;
     p.drawT = 0; p.drawHeld = false; p.drawTime = 0; p.focused = false; p.focusMeter = 0;
     p.pendingRelease = null; p.releaseKick = 0;

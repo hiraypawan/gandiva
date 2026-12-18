@@ -561,8 +561,12 @@ const BOLT_FRAG = /* glsl */`
 const BEAM_FRAG = /* glsl */`
   uniform float uTime, uAlpha; uniform vec3 uColor, uColor2; varying vec2 vUv;
   void main(){
-    float core = pow(1.0 - abs(vUv.x * 2.0 - 1.0), 5.0);
-    float halo = pow(1.0 - abs(vUv.x * 2.0 - 1.0), 1.4) * 0.4;
+    // Clamp the falloff: interpolated uv can overshoot 1.0 by a few ulps, and
+    // pow(negative, n) is undefined (NaN) in GLSL — one NaN pixel spread through
+    // the bloom chain and blacked out the whole screen for the beam's lifetime.
+    float rim = clamp(1.0 - abs(vUv.x * 2.0 - 1.0), 0.0, 1.0);
+    float core = pow(rim, 5.0);
+    float halo = pow(rim, 1.4) * 0.4;
     float pulse = 0.75 + 0.25 * sin(vUv.y * 46.0 - uTime * 34.0);
     float cap = smoothstep(0.0, 0.02, vUv.y) * (1.0 - smoothstep(0.98, 1.0, vUv.y));
     vec3 col = mix(uColor, uColor2, core) + vec3(1.0) * core * core;

@@ -44,6 +44,14 @@ and a real fight.
 **Pashupatastra (`-`)**: hold `LMB` and move the aim to paint a line in the air or on the
 ground (time slows), release to cut everything along it — foes, arrows, serpents, buildings, earth.
 
+**Health regeneration**: after 4 seconds without taking damage your warrior recovers
+4.5 life per second, up to 100. Any hit restarts the delay. Online, the host applies the
+same rule to both players so neither side can out-heal the other.
+
+**Menus**: every in-game control (Pause/Resume, Practice/Fight, Mute, Main Menu, Exit Game)
+lives behind one **MENU** button in the top-right corner. Tap it to open the dropdown, then
+tap an item; it closes on outside click or when the match leaves play.
+
 ## The twelve astras
 
 Agneyastra (`1`), Varunastra (`2`), Vayavyastra (`3`), Nagastra (`4`), Gandharvastra (`5`),
@@ -53,8 +61,9 @@ Pashupatastra (`-`), Brahmashira (`=`).
 ## Touch controls (phones & tablets)
 
 On touch devices (iPhone, iPad, Android) the game switches to the touch layout: the astra
-hotbar moves to the top and every slot is tappable, the health/karma bars sit top-left, and
-the bottom corners hold an on-screen stick (left) and the action pad (right): `POWER`
+hotbar moves to the top, every slot is tappable, and the only persistent button beside it is
+the **MENU** dropdown (no row of buttons covering the astras). The health/karma bars sit
+top-left, and the bottom corners hold an on-screen stick (left) and the action pad (right): `POWER`
 (cycles gada → twelve astras), `STRIKE` (tap to swing, hold to charge), `FOCUS`, `PARRY`,
 `DODGE`, `JUMP`. Drag anywhere on the canvas to look around.
 

@@ -16,8 +16,9 @@ const JET_FRAG = /* glsl */`
   uniform float uTime, uAlpha; uniform vec3 uColorA, uColorB;
   varying vec2 vUv;
   void main(){
-    float h = vUv.y;
-    float core = pow(1.0 - abs(vUv.x * 2.0 - 1.0), 3.0);
+    float h = clamp(vUv.y, 0.0, 1.0);
+    float rim = clamp(1.0 - abs(vUv.x * 2.0 - 1.0), 0.0, 1.0);
+    float core = pow(rim, 3.0);
     float pulse = 0.7 + 0.3 * sin(h * 22.0 - uTime * 18.0);
     vec3 col = mix(uColorA, uColorB, core) + vec3(1.0) * core * core;
     float a = core * pulse * pow(1.0 - h, 1.3) * smoothstep(0.0, 0.06, h) * uAlpha;

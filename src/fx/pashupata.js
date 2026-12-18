@@ -32,7 +32,7 @@ const RIBBON_FRAG = /* glsl */`
     return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
   }
   void main() {
-    float edge = 1.0 - abs(vAcross * 2.0 - 1.0);
+    float edge = clamp(1.0 - abs(vAcross * 2.0 - 1.0), 0.0, 1.0);
     float streak = 0.62 + 0.38 * sin(vAlong * 30.0 - uTime * 26.0 + vnoise(vec2(vAlong * 9.0, uTime * 2.2)) * 8.0);
     float crack = vnoise(vec2(vAlong * 22.0 - uTime * 12.0, vAcross * 3.0 + uTime * 1.5));
     // wipe-cut: on release the stroke is sliced away from tail to tip by a
