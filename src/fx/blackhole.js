@@ -95,7 +95,7 @@ export class BlackHoles {
    * Open a rift. opts: { scale, life (hover time before burst), color,
    * onBurst(hole) }. The rift auto-bursts when life reaches 0 unless keepOpen.
    */
-  open(pos, { scale = 1, life = 1.1, color = 0xffb060, onBurst = null, keepOpen = false, astraId = 'brahma' } = {}) {
+  open(pos, { scale = 1, life = 1.1, color = 0xffb060, onBurst = null, keepOpen = false, astraId = 'brahma', quiet = false } = {}) {
     if (this.holes.length >= 8) this.burst(this.holes[0]);
     const g = new THREE.Group();
     const mats = [];
@@ -149,7 +149,7 @@ export class BlackHoles {
     g.scale.setScalar(0.01);
     this.scene.add(g);
     const h = {
-      g, core, shroud, ring, jetUp, jetDn, disc, mats, astraId,
+      g, core, shroud, ring, jetUp, jetDn, disc, mats, astraId, quiet,
       pos: pos.clone(), scale, life, maxLife: life, t: 0,
       color: new THREE.Color(color),
       onBurst, keepOpen, burst: false, seed: Math.random() * 10, eaten: 0,
@@ -158,7 +158,7 @@ export class BlackHoles {
     this.env?.setStars?.(1);
     // horrifying vacuum voice: infrasonic sub, reversed inhale, groans, whispers
     h.sound = this.audio?.attack({
-      type: 'vacuum', astra: astraId, position: h.pos,
+      type: 'vacuum', astra: astraId, position: h.pos, light: !!quiet,
       duration: Math.min(6, life + 0.35), power: astraId === 'brahmashira' ? 1.15 : 0.95,
     });
     this.holes.push(h);
@@ -170,7 +170,7 @@ export class BlackHoles {
     if (!h || h.burst) return;
     h.sound?.stop();
     this.audio?.attack({
-      type: 'voidBurst', astra: h.astraId || 'brahma', position: h.pos,
+      type: 'voidBurst', astra: h.astraId || 'brahma', position: h.pos, light: !!h.quiet,
       power: h.astraId === 'brahmashira' ? 1.3 : 1.0,
       duration: h.astraId === 'brahmashira' ? 3.8 : 2.8,
     });

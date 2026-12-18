@@ -46,6 +46,17 @@ export class AudioEngine {
     this.reverb.connect(this.reverbGain).connect(this.master);
 
     this.attacks = new AttackAudio(this.ctx, this.sfxGain);
+    // If the OS/browser suspends the context (call, app switch, heavy load),
+    // any next tap or key wakes it again instead of leaving the game silent.
+    const wake = () => {
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', wake, { passive: true });
+      window.addEventListener('touchstart', wake, { passive: true });
+      window.addEventListener('keydown', wake, { passive: true });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+    }
   }
 
   get now() { return this.ctx.currentTime; }
@@ -133,7 +144,11 @@ export class AudioEngine {
   /** Looping field ambience (fire roar, running water, wind howl). Level 0..1.
    *  Callers must keep calling it while the field is alive; a loop that is not
    *  refreshed for ~0.8 s fades itself out in updateListener (no stuck loops). */
-  ambient(name, level, _position) {
+  ambient(name, level, position) {
+    try { this._ambient(name, level, position); } catch { /* audio must never break the fight loop */ }
+  }
+
+  _ambient(name, level, _position) {
     if (!this.ctx || this.ctx.state !== 'running' || !this.attacks) return;
     const v = this._amb[name] || (this._amb[name] = this._makeAmb(name));
     const t = this.now;
@@ -180,7 +195,15 @@ export class AudioEngine {
 
   // Old attack/void/chant/element placeholder bank removed. Gameplay now emits
   // semantic, world-positioned attack events to the new layered soundscape.
-  attack(event) { return this.attacks?.play(event); }
+  attack(event) {
+    // wake a context the OS suspended (call, app switch, heavy load)
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    // Never let an audio scheduling error escape into the arena update loop.
+    try { return this.attacks?.play(event); } catch (err) {
+      if (!this._attackErr) { this._attackErr = true; console.warn('[audio] attack failed', err); }
+      return null;
+    }
+  }
   updateListener(camera) { this.attacks?.listener(camera); this.tickAmbience(); }
   stopEffects() { this.attacks?.stop(); for (const k in this._amb) { try { this._amb[k].g.gain.setTargetAtTime(0, this.now, 0.05); } catch { /* ok */ } } }
   suspend() { this.stopEffects(); this.ctx?.suspend?.().catch(() => {}); }

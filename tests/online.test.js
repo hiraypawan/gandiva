@@ -143,3 +143,25 @@ test('disconnect closes the session once and ends it cleanly', () => {
   d2.disconnect('Opponent left the field.');
   assert.equal(d2.closed, true);
 });
+
+test('remote Brahmashira hold replays 1 full + 4 light rifts with sound', () => {
+  const { a, duel } = online(1);
+  const calls = [];
+  const opened = [];
+  const noop = () => {};
+  const proxy = () => new Proxy({}, { get: () => noop });
+  a.fx = proxy(); a.nature = proxy(); a.destruction = { blast: noop, debrisRain: noop };
+  a.env = { setSky: noop, setStars: noop, react: noop };
+  a.player = { ...a.player, camShake: 0 };
+  a.audio = { attack: (e) => { calls.push(e); return {}; }, sfx: noop };
+  a.blackHoles = { open: (pos, opts) => { opened.push(opts); return {}; } };
+  a.powers = { astra: null };
+  duel.later = noop; // visual timers are not under test
+  duel.playRemoteCast({ t: 'cast', a: 'brahmashira', m: 'hold', c: 0, q: 0.8, p: [0, 1.7, -10], o: [0, 1.7, 14] });
+  assert.equal(opened.length, 5, 'five rifts must open');
+  assert.equal(opened[0].quiet, false, 'first rift is the full voice');
+  assert.ok(opened.slice(1).every((o) => o.quiet === true), 'rifts 2-5 are light voices');
+  assert.ok(opened.every((o) => o.astraId === 'brahmashira'));
+  const cast = calls.find((c) => c.type === 'cast');
+  assert.ok(cast && cast.astra === 'brahmashira' && cast.power === 1.2, 'remote hold cast sound is sent');
+});

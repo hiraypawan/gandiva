@@ -88,7 +88,12 @@ loud vacuum voice (mid moan, reversed inhale, howl, gongs, eerie whistles, heart
 detonate with a tearing shockwave burst. Sound budgets are enforced in the voice layer:
 astras `1`–`7` never sound longer than **3 s**, astras `8`–`=` (Brahmastra, Rudrastra,
 Anjalika, Pashupatastra, Brahmashira) ring for **5–6 s** with a long rumble tail to match
-their animation, and field ambience loops are capped at 3 s. Audio also adds water
+their animation, and field ambience loops are capped at 3 s. Every voice has a hard layer
+budget: Brahmashira's first rift plays the full vacuum/burst voice and the other four play
+light 6-layer rifts, so a hold cast creates ~770 audio nodes instead of ~3100 (the old load
+could kill audio on mobile). Audio scheduling errors are caught, and a suspended AudioContext
+is resumed on the next tap/key. Online duels use the same path for your own casts and the
+same light-rift replay for the opponent's Brahmashira. Audio also adds water
 surge/splash, cyclone howl, meteor whistle, delayed thunder and blade cuts.
 
 **Recovery**: every astra has a short recovery after it is cast (0.7 s for thunder up to 8 s for

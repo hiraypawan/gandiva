@@ -138,3 +138,18 @@ test('brahmastra and brahmashira open with a vacuum voice and detonate with a vo
 });
 
 function nodeStub() { return { connect() { return this; } }; }
+
+test('light rift voices stay inside the mobile node budget and still sound', () => {
+  const ctx = mockCtx();
+  const a = new AttackAudio(ctx, ctx.destination);
+  const v = a.play({ type: 'vacuum', astra: 'brahmashira', position: { x: 0, y: 15, z: 0 }, power: 1.15, duration: 2.2, light: true });
+  assert.ok(v, 'light vacuum voice missing');
+  assert.ok(v.layers <= 10, `light vacuum used ${v.layers} layers (budget 10)`);
+  assert.ok(v.life <= 6.0, 'light vacuum voice outlives the 6 s cap');
+  const before = ctx.created.length;
+  const b = a.play({ type: 'voidBurst', astra: 'brahmashira', position: { x: 0, y: 15, z: 0 }, power: 1.0, duration: 2.8, light: true });
+  assert.ok(b && b.layers <= 10, `light burst used ${b?.layers} layers (budget 10)`);
+  const fresh = ctx.created.slice(before);
+  const wired = fresh.filter((n) => n.__node && n._stops.length > 0 && reaches(ctx.edges, n, ctx.destination));
+  assert.ok(wired.length >= 2, 'light burst has no source reaching the output');
+});

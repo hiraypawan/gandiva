@@ -448,7 +448,7 @@ export class OnlineDuel {
             : V(p.x + (Math.random() - .5) * 3, 16 + Math.random() * 3, p.z + (Math.random() - .5) * 3);
           const color = many ? (k % 2 ? 0xff8a5c : 0xc86bff) : 0xffe9b0;
           a.blackHoles.open(sky, {
-            astraId: id, scale: scale * (many ? .95 + (k === 0 ? .35 : 0) : 1),
+            astraId: id, quiet: many && k > 0, scale: scale * (many ? .95 + (k === 0 ? .35 : 0) : 1),
             life: many ? 1.55 + k * .16 + (hold ? q * .4 : 0) : (hold ? 1.4 + q * .3 : 1.15),
             color,
             onBurst: () => {

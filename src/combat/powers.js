@@ -1405,7 +1405,7 @@ export class Powers {
       );
       const color = k % 2 ? 0xff8a5c : 0xc86bff;
       this.blackHoles.open(pos, {
-        astraId: 'brahmashira',
+        astraId: 'brahmashira', quiet: k > 0,
         scale: 0.95 + (k === 0 ? 0.35 : 0) + power * 0.25,
         life: 1.55 + k * 0.16 + power * 0.4,
         color,
@@ -1425,7 +1425,7 @@ export class Powers {
           this.fx.sparkBurst({ x: px, y: gy + 0.5, z: pz }, { count: 48, color, speed: 17, size: 0.8, life: 1.0, gravity: 6, up: 0.6, spread: 1.4 });
           this.fx.dustBurst({ x: px, y: gy + 0.3, z: pz }, { count: 18, color: 0x3a2a36, speed: 9, size: 3.6, life: 2.2, up: 0.4, spread: 2 });
           this.fx.pulseRing?.(new THREE.Vector3(px, gy + 0.09, pz), 7.5, color, 0.5, gy + 0.09);
-          this.audio?.attack({ type: 'impact', astra: 'brahmashira', position: { x: px, y: gy + 0.4, z: pz }, power: 0.85 });
+          this.audio?.attack({ type: 'impact', astra: 'brahmashira', position: { x: px, y: gy + 0.4, z: pz }, power: 0.85, light: left > 0 });
           this.aoe(target, 10.5, 21 + power * 8, { knock: 'void' });
           this.destruction?.blast({ x: px, y: gy, z: pz }, 8.5, astra, { scale: 0.95 + power * 0.25 });
           this.destruction?.debrisRain?.(px, gy, pz, 8 + (h.eaten || 0), { power: 0.85, radius: 5 });
