@@ -19,8 +19,20 @@ canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:bl
 document.getElementById('app').appendChild(canvas);
 
 // Quality is picked from the GPU and screen size ('auto'), then the dynamic
-// resolution scaler adapts further while playing.
-const gfx = new Renderer(canvas, { quality: 'auto' });
+// resolution scaler adapts further while playing. If WebGL is unavailable
+// (very old Android WebView / blocked GPU) show a readable message instead of
+// a blank page.
+let gfx;
+try {
+  gfx = new Renderer(canvas, { quality: 'auto' });
+} catch (err) {
+  document.getElementById('app').innerHTML = '<div style="position:fixed;inset:0;display:flex;align-items:center;'
+    + 'justify-content:center;text-align:center;padding:24px;color:#f6e2b8;background:#070403;'
+    + 'font:600 15px/1.6 Cinzel,Georgia,serif;letter-spacing:.08em">'
+    + 'This device or browser cannot run WebGL 2.<br>Please open Astra Yug in Chrome, Safari 15+ or Edge '
+    + 'with hardware acceleration enabled.</div>';
+  throw err;
+}
 const scene = new THREE.Scene();
 gfx.setScene(scene);
 
@@ -29,10 +41,22 @@ const audio = new AudioEngine();
 // iOS/Android audio needs the context created/resumed inside a real user
 // gesture (touch, click or key). Do it on the very first interaction.
 let exited = false;
-const unlockAudio = () => { if (exited || arena?.state === ARENA_STATE.TITLE) return; try { audio.init(); audio.resume(); } catch { /* ignore */ } };
+const unlockAudio = () => {
+  if (exited) return;
+  try {
+    audio.init();
+    audio.resume();
+    if (input.touchMode) audio.ctx?.resume?.().catch(() => {});
+  } catch { /* ignore */ }
+};
 window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+window.addEventListener('touchend', unlockAudio, { capture: true, passive: true });
 window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
 window.addEventListener('keydown', unlockAudio, { capture: true });
+// iOS Safari pinch-zoom / double-tap zoom inside the game surface
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
 const env = new Environment(scene, { renderer: gfx.renderer, camera: gfx.camera, gfx });
 
 const fx = new FXDirector(scene, { renderer: gfx, camera: gfx.camera, audio });
@@ -108,7 +132,7 @@ window.addEventListener('keydown', (e) => {
 // ---- mobile lifecycle: rotate hint, background pause, GL context loss -----
 const rotHint = document.createElement('div');
 rotHint.textContent = 'Rotate to landscape for the best view';
-rotHint.style.cssText = 'position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:55;padding:8px 16px;border-radius:18px;background:rgba(10,7,4,.84);border:1px solid rgba(215,168,59,.6);color:#f6e2b8;font:600 12px Cinzel,Georgia,serif;letter-spacing:.12em;text-align:center;pointer-events:none;display:none;max-width:88vw';
+rotHint.style.cssText = 'position:fixed;left:50%;top:68%;transform:translateX(-50%);z-index:55;padding:8px 16px;border-radius:18px;background:rgba(10,7,4,.84);border:1px solid rgba(215,168,59,.6);color:#f6e2b8;font:600 12px Cinzel,Georgia,serif;letter-spacing:.12em;text-align:center;pointer-events:none;display:none;max-width:88vw';
 document.body.appendChild(rotHint);
 function updateRotHint() {
   const portrait = window.innerHeight > window.innerWidth * 1.08;
@@ -188,7 +212,8 @@ function updateStats(rawDt) {
   const p = gfx.perf;
   statsEl.textContent = [
     `fps ${p.fps.toFixed(0)}   ${p.ms.toFixed(1)} ms`,
-    `scale ${p.scale.toFixed(2)}  tier ${p.tier}  dpr ${gfx.dpr.toFixed(2)}  ${gfx.quality}`,
+    `scale ${p.scale.toFixed(2)}  tier ${p.tier}  dpr ${gfx.dpr.toFixed(2)}  ${gfx.quality}${gfx.autoQuality ? ' (auto)' : ''}`,
+    `draw ${framesDrawn}/${_inv.frame}  raf ${rafEmaMs.toFixed(1)} ms`,
     `draws ${info.render.calls}  tris ${(info.render.triangles / 1000).toFixed(0)}k`,
     `programs ${info.programs.length}  lights ${lights}  aa ${gfx.aaSamples > 0 ? gfx.aaSamples + 'x' : 'fxaa'}`,
     `particles ${fx.sparks.count + fx.dust.count}`,
@@ -204,6 +229,11 @@ let warmed = false;
 let warmGroup = null;
 let warmFrames = 0;
 const FIXED = 1 / 60;
+// 120 Hz phone screens: the simulation runs at 60 Hz, so draw once per
+// simulation step instead of twice — same smoothness, half the GPU work/heat.
+let rafEmaMs = 16.7;
+let framesDrawn = 0;
+let _altDraw = false;
 
 function frame(now) {
   if (exited) return;
@@ -214,8 +244,11 @@ function frame(now) {
   // Timer can report a negative first delta (rAF timestamp predates the timer
   // start). Clamp both ends so shake/slow-mo and the fixed step never go wild.
   const rawDt = Math.max(0, Math.min(0.05, timer.getDelta()));
+  // independent rAF cadence estimate (used only on touch devices)
+  if (input.touchMode) rafEmaMs = rafEmaMs * 0.94 + Math.min(50, rawDt * 1000) * 0.06;
   const fighting = arena.state === ARENA_STATE.FIGHT;
   let consumedInput = !fighting;
+  let simStepRan = false;
 
   // Hit-stop freezes the fight for a few frames while screen shake/flash run on.
   const ts = arena.state === ARENA_STATE.PAUSE ? 0 : fighting && !arena.online ? (fx.hitStop > 0 ? 0 : fx.timeScale) : 1;
@@ -231,7 +264,7 @@ function frame(now) {
     let firstStep = true;
     while (acc >= FIXED) {
       arena.update(FIXED, FIXED, firstStep ? input : input.repeatView());
-      firstStep = false; consumedInput = true;
+      firstStep = false; consumedInput = true; simStepRan = true;
       acc -= FIXED;
       if (arena.state !== ARENA_STATE.FIGHT) break;
     }
@@ -251,7 +284,14 @@ function frame(now) {
   if (titleVfx.group.visible) titleVfx.update(rawDt, gameTime);
   hud.setLockHint(arena.state === ARENA_STATE.FIGHT && !input.locked && !input.touchMode);
   if (consumedInput) input.endFrame();
-  gfx.render(scene, gfx.camera, gameTime, rawDt);
+  // On a 100 Hz+ touch display only draw when the 60 Hz simulation advanced
+  // (or outside a fight), so each rendered frame carries a new sim state.
+  const highHz = input.touchMode && rafEmaMs < 10.2;
+  let doDraw;
+  if (!highHz) doDraw = true;
+  else if (fighting) doDraw = simStepRan;
+  else { _altDraw = !_altDraw; doDraw = _altDraw; }
+  if (doDraw) { gfx.render(scene, gfx.camera, gameTime, rawDt); framesDrawn++; }
   updateStats(rawDt);
   if ((++_inv.frame % 20) === 0) checkInvariants();
   if ((_inv.frame % 60) === 1) updateRotHint();

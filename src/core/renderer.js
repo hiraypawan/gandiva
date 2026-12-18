@@ -247,12 +247,14 @@ export class Renderer {
     this.canvas = canvas;
     this.options = options;
     let quality = options.quality || 'auto';
+    let manualQuality = false;
     // manual override: ?quality=low|medium|high in the URL, or a saved choice
     try {
       const qs = new URLSearchParams(window.location.search).get('quality');
       const saved = qs || window.localStorage?.getItem('astra_quality');
-      if (saved && saved !== 'auto') quality = saved;
+      if (saved && saved !== 'auto') { quality = saved; manualQuality = true; }
     } catch { /* private mode: ignore */ }
+    this.autoQuality = (options.quality ?? 'auto') === 'auto' && !manualQuality;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -319,7 +321,10 @@ export class Renderer {
     this.gradeCA = 0;
     this.gradeTint = new THREE.Color(1, 1, 1);
     this._shakeEuler = new THREE.Euler();
-    this._resize = () => this._onResize();
+    this._resize = () => this._requestResize();
+    this._touchDevice = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    this._resizeTimer = 0;
+    this._resizeRaf = 0;
 
     // dynamic resolution state
     this.renderScale = options.initialRenderScale ?? preset.initialScale;
@@ -342,6 +347,8 @@ export class Renderer {
     this._upscaleProbe = 0;
     this._qualityTier = 0;
     this._tierUpChecks = 0;
+    this._promoteT = 0;
+    this._demoteT = 0;
     this.perf = { ms: 16.7, fps: 60, scale: 1, tier: 0 };
     if (options.initialRenderScale) this.renderScale = options.initialRenderScale;
 
@@ -352,10 +359,10 @@ export class Renderer {
     this._initComposer();
     this.renderer.setSize(this.width, this.height, false);
     this._onResize();
-    window.addEventListener('resize', this._resize);
-    window.addEventListener('orientationchange', this._resize);
+    window.addEventListener('resize', this._resize, { passive: true });
+    window.addEventListener('orientationchange', this._resize, { passive: true });
     // mobile Safari / Chrome: the visual viewport changes when the URL bar slides
-    window.visualViewport?.addEventListener('resize', this._resize);
+    window.visualViewport?.addEventListener('resize', this._resize, { passive: true });
   }
 
   /** Does this GPU support rendering to half-float color targets? */
@@ -638,10 +645,32 @@ export class Renderer {
     if (this.mirror.rt.width !== mw || this.mirror.rt.height !== mh) this.mirror.rt.setSize(mw, mh);
   }
 
+  /** Coalesce resize events: mobile URL-bar slides fire dozens of resizes and
+   *  reallocating every render target each time causes hitches. Desktop resizes
+   *  on the next animation frame; phones debounce and ignore small height-only
+   *  jitter until it settles. */
+  _requestResize() {
+    if (this._touchDevice) {
+      if (this._resizeTimer) return;
+      this._resizeTimer = setTimeout(() => { this._resizeTimer = 0; this._onResize(); }, 110);
+      return;
+    }
+    if (this._resizeRaf) return;
+    this._resizeRaf = requestAnimationFrame(() => { this._resizeRaf = 0; this._onResize(); });
+  }
+
   _onResize() {
-    this.width = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
-    this.height = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
-    this.camera.aspect = this.width / this.height;
+    const w = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
+    const h = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
+    // ignore no-op resizes (address bar bounce, keyboard closed with same size)
+    if (w === this.width && h === this.height) return;
+    const dw = Math.abs(w - this.width), dh = Math.abs(h - this.height);
+    // height-only change on a phone (URL bar / soft keyboard): ignore; the CSS
+    // canvas fills the viewport and resizing the GL buffers here causes hitches
+    if (this._touchDevice && dw === 0 && dh < 140) return;
+    this.width = w;
+    this.height = h;
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this._applySize();
   }
@@ -677,10 +706,12 @@ export class Renderer {
     this.gradeCA = Math.min(1, this.gradeCA + ca);
   }
 
-  /** Switch quality preset at runtime (low | medium | high) and remember it. */
-  applyQualityPreset(name) {
+  /** Switch quality preset at runtime (low | medium | high). Manual choices
+   *  are remembered; automatic promotions/demotions keep the live scale. */
+  applyQualityPreset(name, remember = true) {
     const key = QUALITY_PRESETS[name] ? name : 'medium';
     const preset = QUALITY_PRESETS[key];
+    const prevScale = this.renderScale;
     this.quality = key;
     this.preset = preset;
     this.pixelBudget = key === 'low' ? 1.4e6 : key === 'medium' ? 2.6e6 : 4.6e6;
@@ -695,10 +726,20 @@ export class Renderer {
     this.useGTAO = !!preset.gtao && !!this.gtaoPass;
     this._qualityTier = -1;
     this._setQualityTier(0);
-    this.setRenderScale(preset.initialScale);
+    if (remember) this.autoQuality = false;
+    // auto steps keep the current resolution so the picture does not pop
+    const targetScale = remember ? preset.initialScale : Math.max(preset.minScale, Math.min(1, prevScale));
+    this.renderScale = Math.max(0.4, Math.min(1, targetScale));
+    this._applySize();
     this._scaleCeiling = 1;
     this._goodChecks = 0;
-    try { window.localStorage?.setItem('astra_quality', key); } catch { /* ignore */ }
+    this._upscaleProbe = 0;
+    this._promoteT = 0;
+    this._demoteT = 0;
+    this._scaleCooldown = 1200;
+    if (remember) {
+      try { window.localStorage?.setItem('astra_quality', key); } catch { /* ignore */ }
+    }
     return key;
   }
 
@@ -720,6 +761,8 @@ export class Renderer {
     // bloom is the most expensive fullscreen pass: shrink its buffer as the PC struggles
     const bloomBase = this.options.bloomScale ?? this.preset.bloomScale;
     this.bloomScale = t >= 3 ? bloomBase * 0.55 : t >= 2 ? bloomBase * 0.75 : bloomBase;
+    // at the heaviest tier drop the bloom chain entirely (5 blur passes saved)
+    if (this.bloomPass) this.bloomPass.enabled = t < 3;
     this.perf.tier = t;
     this._applySize();
     this.options.onQualityTier?.(t);
@@ -742,6 +785,7 @@ export class Renderer {
     this.perf.fps = 1000 / Math.max(0.01, this._perfEma);
     this.perf.scale = this.renderScale;
     this.perf.tier = this._qualityTier;
+    if (this.autoQuality) this._autoQualityStep(frameMs);
     if (this._perfTimer < 220 || this._scaleCooldown > 0) return;
     this._perfTimer = 0;
 
@@ -806,6 +850,35 @@ export class Renderer {
       }
     } else {
       this._goodChecks = 0;
+    }
+  }
+
+  /** In auto quality, move the preset itself when the device clearly has
+   *  headroom (a flagship phone climbs low -> medium -> high) or is clearly
+   *  struggling (drops back a step). Big hysteresis so it never thrashes. */
+  _autoQualityStep(frameMs) {
+    const order = ['low', 'medium', 'high'];
+    const idx = order.indexOf(this.quality);
+    if (idx < 0) return;
+    const atTop = this._qualityTier === 0 && this.renderScale >= this._scaleCeiling - 0.011;
+    const atBottom = this._qualityTier === 3 && this.renderScale <= this.minRenderScale + 0.011;
+    if (this._perfEma < 14.6 && atTop && idx < order.length - 1 && this._scaleCooldown <= 0) {
+      this._promoteT += frameMs / 1000;
+      if (this._promoteT >= 5.0) {
+        this._promoteT = 0; this._demoteT = 0;
+        this.applyQualityPreset(order[idx + 1], false);
+      }
+    } else {
+      this._promoteT = Math.max(0, this._promoteT - frameMs / 2500);
+    }
+    if (this._perfEma > 27.0 && atBottom && idx > 0) {
+      this._demoteT += frameMs / 1000;
+      if (this._demoteT >= 2.5) {
+        this._demoteT = 0; this._promoteT = 0;
+        this.applyQualityPreset(order[idx - 1], false);
+      }
+    } else {
+      this._demoteT = Math.max(0, this._demoteT - frameMs / 2500);
     }
   }
 
@@ -889,6 +962,8 @@ export class Renderer {
     window.removeEventListener('resize', this._resize);
     window.removeEventListener('orientationchange', this._resize);
     window.visualViewport?.removeEventListener('resize', this._resize);
+    clearTimeout(this._resizeTimer);
+    if (this._resizeRaf) cancelAnimationFrame(this._resizeRaf);
     this.composer?.dispose?.();
     this.mirror?.rt?.dispose?.();
     this.renderer?.dispose?.();

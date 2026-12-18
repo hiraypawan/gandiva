@@ -96,6 +96,8 @@ export class Input {
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('wheel', this._onWheel, { passive: true });
     window.addEventListener('blur', this._onBlur);
+    window.addEventListener('pagehide', this._onBlur);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.reset(); });
     document.addEventListener('pointerlockchange', this._onLockChange);
     this._onLockError = () => { this.lockBlocked = true; };
     document.addEventListener('pointerlockerror', this._onLockError);
@@ -344,7 +346,10 @@ export class Input {
       el.addEventListener('touchstart', down, { passive: false });
       el.addEventListener('touchend', up);
       el.addEventListener('touchcancel', up);
+      // no long-press context menu / callout on the action pad (Android + iOS)
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
     }
+    root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   setTouchVisible(v) {

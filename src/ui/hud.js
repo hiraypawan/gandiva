@@ -161,63 +161,79 @@ const css = `
 
   /* ---- touch / mobile layout (phones & tablets) ---- */
   .slot { pointer-events: auto; cursor: pointer; touch-action: manipulation; }
-  @media (pointer: coarse) {
-    .hud-hotbar { bottom: auto; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%);
-      gap: 2px; max-width: calc(100vw - 10px); flex-wrap: wrap; justify-content: center; }
-    .slot { width: 35px; height: 39px; }
-    .slot .glyph { font-size: 15px; margin-top: -4px; }
-    .slot .nm { font-size: 6px; }
-    .slot .key { font-size: 7px; top: 1px; left: 3px; }
-    .hud-guide { bottom: auto; top: calc(118px + env(safe-area-inset-top)); width: min(440px, 88vw); }
-    .hud-guide .grow { gap: 8px; font-size: 11px; }
-    .hud-guide .grow div { max-width: 190px; }
-    .hud-bottom-left { left: calc(12px + env(safe-area-inset-left)); top: calc(108px + env(safe-area-inset-top));
-      bottom: auto; width: min(190px, 36vw); }
-    .hud-combo { right: calc(12px + env(safe-area-inset-right)); top: 22%; }
-    .hud-combo .n { font-size: 34px; }
-    .hud-toast { top: 32%; }
-    .hud-toast .big { font-size: 24px; letter-spacing: .12em; }
-    .hud-toast .sub { font-size: 13px; }
-    .hud-keys { display: none; }
+  html.touch-ui .slot { min-width: 44px; min-height: 44px; }
+  /* Touch layout keyed off the .hud.touch class (set from JS touch detection),
+     so it also holds on Android tablets with a mouse attached. */
+  .hud.touch .hud-hotbar { bottom: auto; top: calc(54px + env(safe-area-inset-top)); transform: translateX(-50%);
+    display: grid; grid-template-columns: repeat(6, 46px); gap: 4px; justify-content: center;
+    align-items: center; max-width: calc(100vw - 12px); overflow: visible; }
+  .hud.touch .slot { width: 46px; height: 44px; min-width: 44px; min-height: 44px; }
+  .hud.touch .slot .glyph { font-size: 18px; margin-top: -4px; }
+  .hud.touch .slot .nm { font-size: 7px; }
+  .hud.touch .slot .key { font-size: 8px; top: 1px; left: 3px; }
+  .hud.touch .slot.sel { transform: translateY(-4px) scale(1.08); }
+  .hud.touch .slot.sel::after { bottom: -4px; }
+  .hud.touch .hud-guide { bottom: auto; top: calc(256px + env(safe-area-inset-top)); width: min(440px, 88vw); }
+  .hud.touch .hud-guide .grow { gap: 8px; font-size: 11px; }
+  .hud.touch .hud-guide .grow div { max-width: 190px; }
+  .hud.touch .hud-bottom-left { left: calc(12px + env(safe-area-inset-left)); top: calc(166px + env(safe-area-inset-top));
+    bottom: auto; width: min(200px, 46vw); }
+  .hud.touch .hud-combo { right: calc(12px + env(safe-area-inset-right)); top: 30%; }
+  .hud.touch .hud-combo .n { font-size: 34px; }
+  .hud.touch .hud-toast { top: 58%; }
+  .hud.touch .hud-toast .big { font-size: 24px; letter-spacing: .12em; }
+  .hud.touch .hud-toast .sub { font-size: 13px; }
+  .hud.touch .hud-keys { display: none; }
+  .hud.touch .hud-roster { top: calc(248px + env(safe-area-inset-top)); }
+
+  /* wide touch screens (landscape phones, tablets): one 12-slot row up top */
+  @media (min-width: 900px) {
+    .hud.touch .hud-hotbar { top: calc(8px + env(safe-area-inset-top)); grid-template-columns: repeat(12, 46px); }
+    .hud.touch .hud-guide { top: calc(126px + env(safe-area-inset-top)); }
+    .hud.touch .hud-bottom-left { top: calc(62px + env(safe-area-inset-top)); width: min(190px, 24vw); }
+    .hud.touch .hud-roster { top: calc(112px + env(safe-area-inset-top)); }
   }
-  @media (pointer: coarse) and (max-height: 460px) {
-    .hud-hotbar { top: calc(6px + env(safe-area-inset-top)); }
-    .hud-guide { top: calc(58px + env(safe-area-inset-top)); }
-    .hud-guide .grow { display: none; }
-    .hud-bottom-left { top: calc(56px + env(safe-area-inset-top)); width: min(170px, 30vw); }
-    .slot { width: 31px; height: 35px; }
-    .slot .nm { display: none; }
+  @media (max-height: 460px) {
+    .hud.touch .hud-hotbar { top: calc(6px + env(safe-area-inset-top)); grid-template-columns: repeat(12, 40px); gap: 3px; }
+    .hud.touch .slot { width: 40px; height: 38px; min-width: 40px; min-height: 38px; }
+    .hud.touch .slot .nm { display: none; }
+    .hud.touch .slot .glyph { font-size: 16px; }
+    .hud.touch .hud-guide { top: calc(56px + env(safe-area-inset-top)); }
+    .hud.touch .hud-guide .grow { display: none; }
+    .hud.touch .hud-bottom-left { left: calc(10px + env(safe-area-inset-left)); top: calc(54px + env(safe-area-inset-top)); width: min(168px, 22vw); }
+    .hud.touch .hud-roster { top: calc(128px + env(safe-area-inset-top)); }
+    .hud.touch .hud-roster .team-col { width: min(150px, 17vw); }
+    .hud.touch .hud-combo { top: 26%; }
+    .hud.touch .hud-toast { top: 52%; }
   }
 
   /* touch-friendly title / settings / pause / end screens */
-  @media (pointer: coarse) {
-    .screen { overflow-y: auto; -webkit-overflow-scrolling: touch; justify-content: center;
-      padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
-               calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
-    .screen.title { padding-left: calc(24px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
-    .screen.title h1 { font-size: clamp(40px, 12vw, 92px); }
-    .screen.title .lore { font-size: 14px; margin-top: 14px; }
-    .screen.title .modes { margin-top: 16px; gap: 10px; }
-    .mode-node { width: 104px; padding: 12px 8px 10px; }
-    .mode-node .cnt { font-size: 22px; }
-    .mode-node .keycap { display: none; }
-    .screen.title .menuline { margin-top: 16px; gap: 10px; flex-wrap: wrap; justify-content: flex-start; }
-    .screen button { padding: 12px 20px; min-height: 46px; font-size: 14px; }
-    .screen.title button { padding: 12px 22px; font-size: 13px; }
-    .set-row { min-height: 48px; }
-    .set-row input[type=range] { height: 34px; pointer-events: auto; }
-    .set-row label { min-width: 96px; }
-  }
-  @media (pointer: coarse) and (max-height: 480px) {
-    .screen.title .lore { display: none; }
-    .screen.title h1 { font-size: clamp(34px, 9vh, 64px); }
-    .screen.title h2 { margin-bottom: 4px; }
-    .screen.title .modes { margin-top: 8px; }
-    .screen.title .menuline { margin-top: 10px; }
-    .screen.title button { padding: 9px 18px; min-height: 40px; }
-    .mode-node { padding: 8px 8px 6px; }
-    .mode-node .sub2 { display: none; }
-    .screen h1 { font-size: clamp(30px, 9vh, 56px); }
+  html.touch-ui .screen { overflow-y: auto; -webkit-overflow-scrolling: touch; justify-content: center;
+    padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+             calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+  html.touch-ui .screen.title { padding-left: calc(24px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
+  html.touch-ui .screen.title h1 { font-size: clamp(40px, 12vw, 92px); }
+  html.touch-ui .screen.title .lore { font-size: 14px; margin-top: 14px; }
+  html.touch-ui .screen.title .modes { margin-top: 16px; gap: 10px; }
+  html.touch-ui .mode-node { width: 104px; padding: 12px 8px 10px; }
+  html.touch-ui .mode-node .cnt { font-size: 22px; }
+  html.touch-ui .mode-node .keycap { display: none; }
+  html.touch-ui .screen.title .menuline { margin-top: 16px; gap: 10px; flex-wrap: wrap; justify-content: flex-start; }
+  html.touch-ui .screen button { padding: 12px 20px; min-height: 46px; font-size: 14px; }
+  html.touch-ui .screen.title button { padding: 12px 22px; font-size: 13px; }
+  html.touch-ui .set-row { min-height: 48px; }
+  html.touch-ui .set-row input[type=range] { height: 34px; pointer-events: auto; }
+  html.touch-ui .set-row label { min-width: 96px; }
+  @media (max-height: 480px) {
+    html.touch-ui .screen.title .lore { display: none; }
+    html.touch-ui .screen.title h1 { font-size: clamp(34px, 9vh, 64px); }
+    html.touch-ui .screen.title h2 { margin-bottom: 4px; }
+    html.touch-ui .screen.title .modes { margin-top: 8px; }
+    html.touch-ui .screen.title .menuline { margin-top: 10px; }
+    html.touch-ui .screen.title button { padding: 9px 18px; min-height: 40px; }
+    html.touch-ui .mode-node { padding: 8px 8px 6px; }
+    html.touch-ui .mode-node .sub2 { display: none; }
+    html.touch-ui .screen h1 { font-size: clamp(30px, 9vh, 56px); }
   }
 
   /* full screens */
@@ -431,7 +447,10 @@ export class HUD {
   get onSelectAstra() { return this._onSelectAstra; }
 
   /** Toggle touch layout class (phones/tablets report coarse pointers anyway). */
-  setTouchMode(v) { this.root.classList.toggle('touch', !!v); }
+  setTouchMode(v) {
+    this.root.classList.toggle('touch', !!v);
+    document.documentElement.classList.toggle('touch-ui', !!v);
+  }
 
   updatePlayer(p) {
     const hp = p.hp / p.maxHp;

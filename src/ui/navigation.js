@@ -24,7 +24,7 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
     .screen{box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:calc(76px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left))}
     .screen.title{padding-top:calc(38px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
     .screen button{min-height:44px;touch-action:manipulation}
-    @media(pointer:coarse){.slot{min-width:44px!important;min-height:44px!important}.hud-hotbar{max-width:100%;overflow-x:auto;justify-content:flex-start!important}}
+
   `;
   document.head.appendChild(style);
   const nav = document.createElement('nav'); nav.className = 'game-nav'; nav.setAttribute('aria-label', 'Game menu');

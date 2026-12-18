@@ -113,13 +113,28 @@ top-left, and the bottom corners hold an on-screen stick (left) and the action p
 (cycles gada → twelve astras), `STRIKE` (tap to swing, hold to charge), `FOCUS`, `PARRY`,
 `DODGE`, `JUMP`. Drag anywhere on the canvas to look around.
 
+- **Layout**: the touch layout is driven by a JS `touch-ui` class (not only
+  `(pointer: coarse)`), so it still holds when an Android tablet has a Bluetooth mouse
+  attached. Portrait phones get a centred 6×2 astra grid with 44 px targets; wide/landscape
+  phones and tablets get one 12-slot row, with the health panel, roster, guide, toast and
+  rotate hint placed in separate bands — verified with device emulation (412×923 portrait and
+  915×412 landscape) with zero overlapping HUD rects and no horizontal overflow.
 - Safe-area insets are respected on notched phones (portrait and landscape); landscape is
-  recommended and a small rotate hint appears in portrait.
-- iOS/Android auto-pick the low (mobile) quality tier on first load: a 1.4 MP Retina-capped
-  pixel budget keeps output crisp, FXAA replaces MSAA, mirror/bloom/shadow cadence is
-  halved, and half-float HDR falls back to 8-bit on GPUs without float colour buffers.
-- Audio unlocks on the first tap (required by iOS), the fight auto-pauses and the audio
-  context suspends when the tab is hidden, and a lost WebGL context is caught.
+  recommended and the rotate hint sits clear of the HUD.
+- **Quality**: phones start on the low tier (1.4 MP pixel budget, FXAA instead of MSAA,
+  half-float HDR falls back to 8-bit without float buffers). In `auto` mode the renderer now
+  **promotes the preset** (`low → medium → high`) after 5 s of sustained headroom (above
+  ~68 fps at full scale/tier) and **demotes** it after ~2.5 s at the floor (below ~37 fps),
+  keeping the current render scale so the picture does not pop. Adaptive resolution drops
+  shadows/mirror/bloom steps before touching resolution, and the heaviest tier drops the
+  bloom chain entirely. 120 Hz phone screens are paced to 60 fps (one draw per 60 Hz
+  simulation step) to cut GPU load and heat.
+- **Resize**: mobile URL-bar slides and soft-keyboard resizes are debounced and small
+  height-only changes are ignored so render targets are not reallocated mid-gesture.
+- Audio unlocks on the first tap (required by iOS) and resumes on any later tap/key if the
+  OS suspends it, the fight auto-pauses and audio suspends when the tab is hidden, a lost
+  WebGL context is caught, and a friendly message replaces a blank page if WebGL 2 is
+  unavailable.
 - `public/manifest.webmanifest` lets the game be installed to the home screen in fullscreen.
 
 ## Deploy (Vercel)
