@@ -129,7 +129,7 @@ The terrain itself is never translated by the pull. Device visuals untested.
 ## Procedural spatial attack audio
 
 The old attack/element/void/chant SFX switch bank has been removed. Restrained
-UI, movement and music cues remain; legacy attack-name calls produce no old
+UI, movement and cue sounds remain (background music is disabled); legacy attack-name calls produce no old
 placeholder sounds. New semantic cast/charge/release/flight/impact/vortex
 events use src/audio/attacks.js, also used by online ArrowSystem events.
 Profiles: Agni crackling bass/fire; Varuna rising filtered water rush; Vayu

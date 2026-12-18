@@ -182,7 +182,9 @@ export class AttackAudio {
       if (this.impacts.size > 64) for (const [k, time] of this.impacts) if (t - time > 1) this.impacts.delete(k);
     }
     const d = ASTRA[astra] || ASTRA.agni;
-    const p = clamp(power, 0.15, 1.6);
+    // d.gain is the astra's overall weight; sky events fire far away from the
+    // listener, so the panner would otherwise swallow them.
+    const p = clamp(power, 0.15, 1.6) * (d.gain ?? 1) * ((type === 'vacuum' || type === 'voidBurst') ? 2.0 : 1);
     const pitch = rand(0.96, 1.05); // small per-cast variation so repeats never machine-gun
     const sub = d.sub * pitch, body = d.body * pitch;
     const decay = (type === 'vortex' || type === 'vacuum') ? clamp(duration, 0.4, 6)
@@ -194,61 +196,69 @@ export class AttackAudio {
     const L = (x) => this._layer(v, x);
 
     if (type === 'vortex' || type === 'vacuum') {
-      // Horror of a black hole opening: infrasonic weight you feel, a reversed
-      // inhale as space rushes in, distorted groans, a narrow vacuum howl,
-      // dissonant temple-gong partials, whispers and a slow heartbeat pulse.
-      const dur = Math.max(0.8, life);
+      // Horror of a black hole opening — built to be heard on phone and laptop
+      // speakers too, not only as sub-bass: an audible rip as the sky tears, a
+      // moaning mid growl, a reversed inhale, a wheezing vacuum howl, groaning
+      // gong partials, eerie whistles and a slow heartbeat.
+      const dur = Math.max(0.9, life);
       const abyss = astra === 'brahmashira';
-      const w = p * (abyss ? 1.18 : 1.0);
-      // 1) infrasonic floor that sinks as the rift grows
-      L({ freq: sub * 2.6, to: 17, duration: dur, attack: 0.18, gain: 0.46 * w, cutoff: 260, end: 38, drive: 1.5 });
-      L({ freq: sub * 1.72, to: sub * 0.62, duration: dur, attack: 0.32, gain: 0.30 * w, wave: 'sawtooth', cutoff: 170, end: 42, drive: 2.4, detune: 17 });
-      // 2) reversed inhale: air and matter pulled into the hole
-      L({ noise: true, duration: dur * 0.92, attack: 0.55, gain: 0.34 * w, filter: 'bandpass', cutoff: 80, end: 1500, q: 2.0, tremolo: 1.1 });
-      L({ noise: true, duration: dur, attack: 0.35, gain: 0.24 * w, filter: 'highpass', cutoff: 180, end: 5200 });
-      // 3) distorted space growl (detuned pair beats slowly)
-      L({ freq: sub * 3.05, to: sub * 1.12, duration: dur, attack: 0.28, gain: 0.16 * w, wave: 'sawtooth', cutoff: 330, end: 58, drive: 3.4, detune: -11 });
-      L({ freq: sub * 3.05 * 1.008, to: sub * 1.12 * 1.01, duration: dur, attack: 0.34, gain: 0.12 * w, wave: 'sawtooth', cutoff: 300, end: 52, drive: 3.4, detune: 13 });
-      // 4) vacuum howl: a very narrow band of "air" whistling past the horizon
-      L({ noise: true, duration: dur, attack: 0.45, gain: 0.20 * w, filter: 'bandpass', cutoff: 230, end: 540, q: 9, tremolo: 0.5 });
-      // 5) dissonant gongs: the temple bell stretched into space
-      this._bell(v, { base: sub * 2.0, dur: dur * 0.95, gain: 0.075 * w, partials: [1, 1.37, 2.09, 2.98, 4.13], spread: 1.012 });
-      this._bell(v, { base: sub * 2.0 * 1.03, dur: dur * 0.85, gain: 0.055 * w, partials: [1, 1.41, 2.13, 3.17], spread: 1.006, when: 0.22 });
-      // 6) whispers / distant screams falling in pitch
-      for (let i = 0; i < 7; i++) {
-        L({ noise: true, when: rand(0.1, dur * 0.78), duration: rand(0.25, 0.65), attack: 0.1, gain: 0.055 * w,
-          filter: 'bandpass', cutoff: rand(1700, 4400), end: rand(200, 560), q: 13, tremolo: rand(4, 9) });
+      const w = p * (abyss ? 1.15 : 1.0);
+      // 0) the sky tearing open: bright rip + soft thump so it is instantly heard
+      L({ noise: true, duration: 0.42, attack: 0.004, gain: 0.34 * w, filter: 'bandpass', cutoff: 900, end: 4200, q: 1.6 });
+      L({ noise: true, duration: 0.28, attack: 0.002, gain: 0.26 * w, filter: 'highpass', cutoff: 2600, end: 5200 });
+      L({ freq: 150, to: 62, duration: 0.5, attack: 0.004, gain: 0.3 * w, cutoff: 520, end: 90, drive: 1.5 });
+      // 1) audible vacuum moan (120–260 Hz saw pair) + deep sub weight that sinks
+      L({ freq: Math.max(120, sub * 3.6), to: Math.max(78, sub * 2.1), duration: dur, attack: 0.22, gain: 0.32 * w, wave: 'sawtooth', cutoff: 900, end: 260, drive: 2.6, detune: 9 });
+      L({ freq: Math.max(112, sub * 3.4), to: Math.max(72, sub * 2.0), duration: dur, attack: 0.3, gain: 0.24 * w, wave: 'sawtooth', cutoff: 760, end: 220, drive: 2.4, detune: -13 });
+      L({ freq: sub * 2.6, to: 22, duration: dur, attack: 0.16, gain: 0.42 * w, cutoff: 320, end: 44, drive: 1.5 });
+      // 2) reversed inhale: air and matter being sucked in (mid band, very audible)
+      L({ noise: true, duration: dur * 0.95, attack: 0.35, gain: 0.36 * w, filter: 'bandpass', cutoff: 220, end: 1700, q: 2.2, tremolo: 0.7 });
+      L({ noise: true, duration: dur, attack: 0.25, gain: 0.22 * w, filter: 'highpass', cutoff: 420, end: 3600 });
+      // 3) vacuum howl: narrow whistling bands sweeping up and down
+      L({ noise: true, duration: dur, attack: 0.3, gain: 0.24 * w, filter: 'bandpass', cutoff: 520, end: 940, q: 7, tremolo: 0.45 });
+      L({ noise: true, duration: dur * 0.8, gain: 0.15 * w, attack: 0.4, filter: 'bandpass', cutoff: 1600, end: 780, q: 11, tremolo: 3.1 });
+      // 4) dissonant gongs — the temple bell stretched into space, mid register
+      this._bell(v, { base: Math.max(240, sub * 8), dur: dur * 0.9, gain: 0.11 * w, partials: [1, 1.37, 2.09, 2.98, 4.13], spread: 1.012 });
+      this._bell(v, { base: Math.max(240, sub * 8) * 1.03, dur: dur * 0.8, gain: 0.08 * w, partials: [1, 1.41, 2.13], spread: 1.006, when: 0.22 });
+      // 5) eerie whistles / distant cries falling in pitch
+      for (let i = 0; i < 8; i++) {
+        L({ noise: true, when: rand(0.08, dur * 0.8), duration: rand(0.28, 0.7), attack: 0.1, gain: 0.08 * w,
+          filter: 'bandpass', cutoff: rand(1700, 4200), end: rand(320, 900), q: 9, tremolo: rand(3, 8) });
       }
-      // 7) slow heartbeat pulse: the hole's gravity thudding
-      const beats = Math.max(1, Math.floor(dur / 0.52));
+      // 6) slow heartbeat pulse (75 Hz -> 45 Hz, audible on small speakers)
+      const beats = Math.max(1, Math.floor(dur / 0.5));
       for (let i = 0; i < beats; i++) {
-        L({ freq: sub * 1.25, to: sub * 0.68, when: i * 0.52, duration: 0.5, attack: 0.008, gain: 0.18 * w, cutoff: 190, end: 58, drive: 1.3 });
+        L({ freq: 84, to: 46, when: i * 0.5, duration: 0.42, attack: 0.006, gain: 0.22 * w, cutoff: 320, end: 70, drive: 1.4 });
+        L({ noise: true, when: i * 0.5, duration: 0.06, attack: 0.002, gain: 0.1 * w, filter: 'lowpass', cutoff: 320, end: 120 });
       }
       if (abyss) {
-        // five rifts: a chorus of groans ahahead of the detonation
-        for (let i = 0; i < 4; i++) L({ freq: rand(38, 62), to: rand(20, 30), when: rand(0.1, dur * 0.6), duration: rand(0.8, 1.6), attack: 0.2, gain: 0.12 * w, wave: 'triangle', cutoff: 180, end: 50, drive: 1.6 });
+        // five rifts: a chorus of groans ahead of the detonation
+        for (let i = 0; i < 5; i++) L({ freq: rand(105, 165), to: rand(62, 88), when: rand(0.1, dur * 0.65), duration: rand(0.9, 1.7), attack: 0.18, gain: 0.15 * w, wave: 'triangle', cutoff: 700, end: 180, drive: 2.2, detune: rand(-20, 20) });
       }
       return v;
     }
 
     if (type === 'voidBurst') {
-      // Detonation of a rift: vacuum snaps, sub collapses, glassy space shimmer
-      const dur = Math.max(1.4, life);
+      // Detonation of a rift: audible air slam, tearing shockwave, sub collapse
+      // and glassy shimmer — a horror blast, not a rumble you cannot hear.
+      const dur = Math.max(1.6, life);
       const abyss = astra === 'brahmashira';
       const w = p * (abyss ? 1.25 : 1.0);
-      // the air slams back in
-      L({ noise: true, duration: 0.55, attack: 0.002, gain: 0.5 * w, filter: 'lowpass', cutoff: 6200, end: 130 });
-      L({ noise: true, duration: 0.9, attack: 0.14, gain: 0.36 * w, filter: 'highpass', cutoff: 260, end: 4400 });
-      // colossal sub drop
-      L({ freq: sub * 2.5, to: 13, duration: dur * 0.85, attack: 0.005, gain: 0.52 * w, cutoff: 300, end: 30, drive: 2.6 });
-      L({ freq: sub * 1.5, to: sub * 0.34, duration: dur, attack: 0.02, gain: 0.34 * w, wave: 'sawtooth', cutoff: 220, end: 38, drive: 3.2, detune: 12 });
-      // tearing shockwave and thunder-roll
-      L({ noise: true, duration: dur, attack: 0.02, gain: 0.36 * w, filter: 'lowpass', cutoff: 900, end: 42, tremolo: 3.4 });
-      L({ noise: true, when: 0.12, duration: dur * 0.8, attack: 0.2, gain: 0.2 * w, filter: 'lowpass', cutoff: 180, end: 36 });
-      // space shimmer: glassy descending partials
-      for (let i = 0; i < 6; i++) L({ freq: rand(5200, 9400), to: rand(170, 420), when: 0.03 + i * 0.06, duration: rand(0.7, 1.7), gain: 0.045 * w, wave: 'sine', cutoff: 8200, end: 600 });
-      this._bell(v, { base: sub * 2.2, dur: dur * 0.8, gain: 0.085 * w, partials: [1, 1.5, 2.01, 2.66, 3.42], when: 0.05, spread: 1.009 });
-      this._crackle(v, { count: 14, span: dur * 0.6, start: 0.4, gain: 0.05 * w, min: 800, max: 3600 });
+      // 0) the snap: air slams back in (bright crack + mid slam)
+      L({ noise: true, duration: 0.4, attack: 0.002, gain: 0.5 * w, filter: 'highpass', cutoff: 5200, end: 1100 });
+      L({ noise: true, duration: 0.55, attack: 0.003, gain: 0.46 * w, filter: 'bandpass', cutoff: 1500, end: 420, q: 1.2 });
+      L({ noise: true, duration: 0.95, attack: 0.1, gain: 0.3 * w, filter: 'highpass', cutoff: 420, end: 3200 });
+      // 1) colossal sub drop that collapses to near silence
+      L({ freq: Math.max(150, sub * 4.2), to: 26, duration: dur * 0.9, attack: 0.005, gain: 0.46 * w, cutoff: 420, end: 36, drive: 2.6 });
+      L({ freq: Math.max(120, sub * 3.2), to: 40, duration: dur, attack: 0.02, gain: 0.28 * w, wave: 'sawtooth', cutoff: 340, end: 46, drive: 3.0, detune: 12 });
+      // 2) tearing shockwave with rolling tail (broadband, audible)
+      L({ noise: true, duration: dur, attack: 0.012, gain: 0.4 * w, filter: 'lowpass', cutoff: 2200, end: 140, tremolo: 2.6 });
+      L({ noise: true, when: 0.1, duration: dur * 0.85, attack: 0.16, gain: 0.28 * w, filter: 'bandpass', cutoff: 420, end: 90, q: 1.2 });
+      // 3) torn-metal gongs and descending glassy partials
+      this._bell(v, { base: Math.max(280, sub * 9), dur: dur * 0.85, gain: 0.12 * w, partials: [1, 1.5, 2.01, 2.66, 3.42], when: 0.03, spread: 1.009 });
+      for (let i = 0; i < 7; i++) L({ freq: rand(4200, 8600), to: rand(220, 520), when: 0.02 + i * 0.055, duration: rand(0.7, 1.7), gain: 0.055 * w, wave: 'sine', cutoff: 8000, end: 700 });
+      // 4) debris crackle
+      this._crackle(v, { count: 16, span: dur * 0.6, start: 0.35, gain: 0.07 * w, min: 900, max: 4200 });
       return v;
     }
 
@@ -269,9 +279,9 @@ export class AttackAudio {
 
     if (type === 'flight') {
       // Doppler pass: bright air rushing past, with an astra-tinted whistle.
-      L({ noise: true, duration: life, attack: 0.06, gain: 0.1 * p, filter: 'bandpass', cutoff: Math.min(6000, d.air), end: 700, q: 3.6 });
-      L({ freq: 1500 * pitch, to: 380, duration: life, gain: 0.02 * p, cutoff: 2400, end: 700 });
-      if (astra === 'anjalika') L({ freq: 2600, to: 1100, duration: Math.min(0.7, life), gain: 0.05 * p, wave: 'sawtooth', cutoff: 5200, end: 1400, drive: 1.4 });
+      L({ noise: true, duration: life, attack: 0.05, gain: 0.24 * p, filter: 'bandpass', cutoff: Math.min(6000, d.air), end: 700, q: 3.2 });
+      L({ freq: 1500 * pitch, to: 380, duration: life, gain: 0.07 * p, cutoff: 2800, end: 700 });
+      if (astra === 'anjalika') L({ freq: 2600, to: 1100, duration: Math.min(0.9, life), gain: 0.12 * p, wave: 'sawtooth', cutoff: 5600, end: 1400, drive: 1.4 });
       return v;
     }
 
@@ -344,8 +354,8 @@ export class AttackAudio {
         case 'water': L({ noise: true, duration: 0.55, gain: 0.22 * p, attack: 0.03, filter: 'bandpass', cutoff: 1500, end: 500, q: 1.2 }); break;
         case 'wind': L({ noise: true, duration: 0.6, gain: 0.2 * p, attack: 0.05, filter: 'bandpass', cutoff: 500, end: 2200, q: 4, tremolo: 3 }); break;
         case 'hiss': L({ noise: true, duration: 0.5, gain: 0.2 * p, attack: 0.01, filter: 'highpass', cutoff: 3600, end: 5600, tremolo: 14 }); break;
-        case 'chime': this._bell(v, { base: body, dur: 1.1, gain: 0.14 * p }); break;
-        case 'hush': L({ freq: body, to: body * 0.6, duration: 0.8, attack: 0.08, gain: 0.12 * p, cutoff: 900, end: 300, tremolo: 0.6 }); break;
+        case 'chime': this._bell(v, { base: body, dur: 1.3, gain: 0.26 * p, partials: [1, 2.0, 3.01, 4.2] }); L({ freq: body, to: body * 1.5, duration: 0.5, attack: 0.01, gain: 0.12 * p, wave: 'triangle', cutoff: 3000, end: 900 }); break;
+        case 'hush': L({ freq: body, to: body * 0.6, duration: 0.9, attack: 0.06, gain: 0.22 * p, wave: 'triangle', cutoff: 1600, end: 500, tremolo: 0.6 }); this._bell(v, { base: body * 3, dur: 0.9, gain: 0.14 * p, partials: [1, 2.01] }); break;
         case 'thunder': L({ noise: true, duration: 0.4, gain: 0.24 * p, attack: 0.003, filter: 'bandpass', cutoff: 4800, end: 1200, q: 1.6 }); break;
         case 'void': case 'abyss': L({ freq: sub, to: sub * 0.55, duration: 1.4, attack: 0.15, gain: 0.22 * p, cutoff: 220, end: 60, drive: 1.5 }); break;
         case 'storm': L({ noise: true, duration: 0.7, gain: 0.2 * p, attack: 0.08, filter: 'bandpass', cutoff: 420, end: 1500, q: 3, tremolo: 1.2 }); break;
@@ -392,13 +402,14 @@ export class AttackAudio {
         L({ freq: 880, to: 620, duration: decay * 0.5, attack: 0.02, gain: 0.05 * p, wave: 'sawtooth', cutoff: 1800, end: 700, tremolo: 26 });
         break;
       case 'chime':
-        for (let i = 0; i < 3; i++) this._bell(v, { base: body * (1 + i * 0.498), dur: decay * (0.9 - i * 0.12), gain: 0.1 * p, when: i * 0.06 });
-        L({ noise: true, duration: decay * 0.8, attack: 0.15, gain: 0.08 * p, filter: 'bandpass', cutoff: 1800, end: 4200, q: 6 });
+        for (let i = 0; i < 4; i++) this._bell(v, { base: body * (1 + i * 0.498), dur: decay * (0.95 - i * 0.1), gain: 0.17 * p, when: i * 0.06 });
+        L({ noise: true, duration: decay * 0.5, attack: 0.02, gain: 0.16 * p, filter: 'bandpass', cutoff: 1200, end: 3600, q: 3 });
         break;
       case 'hush':
-        L({ freq: sub, to: sub * 0.7, duration: decay * 1.2, attack: 0.2, gain: 0.2 * p, cutoff: 500, end: 180, tremolo: 0.45 });
-        L({ freq: sub * 1.5, to: sub * 1.1, duration: decay * 1.1, attack: 0.25, gain: 0.1 * p, wave: 'triangle', cutoff: 700, end: 300, tremolo: 0.35 });
-        this._bell(v, { base: 2093, dur: decay * 0.8, gain: 0.05 * p, partials: [1, 2.01, 3.02] });
+        L({ freq: sub, to: sub * 0.7, duration: decay * 1.2, attack: 0.16, gain: 0.24 * p, cutoff: 700, end: 220, tremolo: 0.45 });
+        L({ freq: sub * 1.5, to: sub * 1.1, duration: decay * 1.1, attack: 0.2, gain: 0.14 * p, wave: 'triangle', cutoff: 1100, end: 420, tremolo: 0.35 });
+        L({ noise: true, duration: decay * 0.9, attack: 0.2, gain: 0.14 * p, filter: 'bandpass', cutoff: 900, end: 2400, q: 2.5, tremolo: 0.5 });
+        this._bell(v, { base: 1568, dur: decay * 0.85, gain: 0.11 * p, partials: [1, 2.01, 3.02] });
         break;
       case 'thunder':
         for (let i = 0; i < 3; i++) L({ noise: true, when: i * 0.022, duration: 0.05 + i * 0.02, attack: 0.001, gain: 0.42 * p / (i + 1), filter: 'highpass', cutoff: 5200 - i * 900, end: 1500 });

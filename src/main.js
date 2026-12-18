@@ -235,12 +235,7 @@ function frame(now) {
       acc -= FIXED;
       if (arena.state !== ARENA_STATE.FIGHT) break;
     }
-    // adaptive war drums + raga; intensity rises as the field empties and you bleed
-    const alive = arena.enemies.reduce((n, f) => n + (f.dead ? 0 : 1), 0);
-    const total = arena.enemies.length || 1;
-    const hpK = arena.player.hp / arena.player.maxHp;
-    const intensity = Math.min(1, Math.max(0.15, (1 - alive / total) * 0.65 + (1 - hpK) * 0.45));
-    if (arena.state === ARENA_STATE.FIGHT) audio.tickMusic(rawDt, intensity);
+    // background music has been removed (tickMusic is a no-op)
   } else {
     acc = 0;
     arena.update(rawDt, rawDt, input);

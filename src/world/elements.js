@@ -338,12 +338,12 @@ export class Elements {
               // rain-soaked ground smothers fire
               this.fire[i] = Math.max(0, f - (0.9 + w) * step);
             } else {
-              // grass fuel burns down slowly
-              let nf = f - 0.055 * step;
+              // grass fuel burns down (about 8 s of flame per cell)
+              let nf = f - 0.095 * step;
               if (nf < 0.05) nf = 0;
               this.fire[i] = nf;
-              // spread to dry neighbours
-              if (nf > 0.35 && Math.random() < spreadP) {
+              // spread to dry neighbours only while the field is not already ablaze
+              if (nf > 0.5 && this._list.length < 60 && Math.random() < spreadP * 0.35) {
                 const dir = (Math.random() * 4) | 0;
                 const nx = ix + (dir === 0 ? 1 : dir === 1 ? -1 : 0);
                 const nz = iz + (dir === 2 ? 1 : dir === 3 ? -1 : 0);
@@ -355,7 +355,7 @@ export class Elements {
             }
           }
           if (w > 0.001) {
-            const nw = w - 0.011 * step;
+            const nw = w - 0.075 * step;
             this.wet[i] = nw < 0.005 ? 0 : nw;
           }
         }
@@ -469,9 +469,10 @@ export class Elements {
       if (this._flameAmbT <= 0) {
         this._flameAmbT = 0.4;
         const near = this._list.length ? [this.cellX(this._list[0]), this.cellZ(this._list[0])] : null;
-        const level = Math.min(1, this._list.length / 26);
-        this.audio.ambient('fire', level, near ? { x: near[0], y: 1.2, z: near[1] } : null);
-        this.audio.ambient('water', Math.min(1, this._wetList.length / 40), null);
+        const fireLv = this._list.length > 2 ? Math.min(1, this._list.length / 34) : 0;
+        const waterLv = this._wetList.length > 10 ? Math.min(1, this._wetList.length / 70) : 0;
+        this.audio.ambient('fire', fireLv, near ? { x: near[0], y: 1.2, z: near[1] } : null);
+        this.audio.ambient('water', waterLv, null);
       }
     }
   }

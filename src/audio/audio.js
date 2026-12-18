@@ -1,14 +1,10 @@
 // Procedural AudioEngine: every sound is synthesised with Web Audio.
-// Indian-sounding scale (Bhairavi / Purvi flavour), mridangam-like battle
-// drums, conch, tanpura drone, bow twangs, astra elements, and an adaptive
-// combat music bed whose intensity follows the fight.
+// Sound effects only: astra casts/impacts, weapons, movement, UI, conch/gong
+// cues and short-lived field ambience. Background music was removed.
 
 import { AttackAudio } from './attacks.js';
 
 const NOTE = (semi) => 220 * Math.pow(2, semi / 12);
-
-// Bhairavi-ish raga degrees (semitones from Sa)
-const RAGA = [0, 1, 3, 5, 7, 8, 10];
 
 export class AudioEngine {
   constructor() {
@@ -38,7 +34,9 @@ export class AudioEngine {
     this.master.connect(comp).connect(this.ctx.destination);
 
     this.sfxGain = this.ctx.createGain(); this.sfxGain.gain.value = 0.9; this.sfxGain.connect(this.master);
-    this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0.32; this.musicGain.connect(this.master);
+    // Background music is deliberately removed: this gain exists only so legacy
+    // routing stays harmless and is always kept silent.
+    this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = 0; this.musicGain.connect(this.master);
 
     // reverb (convolver with generated impulse: a temple courtyard)
     this.reverb = this.ctx.createConvolver();
@@ -47,7 +45,6 @@ export class AudioEngine {
     this.reverb.connect(this.reverbGain).connect(this.master);
 
     this.attacks = new AttackAudio(this.ctx, this.sfxGain);
-    this.startDrone();
   }
 
   get now() { return this.ctx.currentTime; }
@@ -107,38 +104,13 @@ export class AudioEngine {
   }
 
   // ------------------------------------------------------------ ambience
-  startDrone() {
-    if (this._drone) return;
-    const t0 = this.now;
-    const drone = this.ctx.createGain(); drone.gain.value = 0.05; drone.connect(this.musicGain);
-    const freqs = [NOTE(0) / 2, NOTE(7), NOTE(12), NOTE(19) * 1.003];
-    const oscs = freqs.map((f, i) => {
-      const o = this.ctx.createOscillator();
-      o.type = i % 2 ? 'triangle' : 'sawtooth';
-      o.frequency.value = f;
-      const g = this.ctx.createGain(); g.gain.value = 0.05 / (i + 1);
-      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600;
-      o.connect(g).connect(lp).connect(drone);
-      o.start(t0);
-      return o;
-    });
-    // slow breathing of the drone
-    const lfo = this.ctx.createOscillator(); lfo.frequency.value = 0.07;
-    const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 0.02;
-    lfo.connect(lfoGain).connect(drone.gain); lfo.start(t0);
-    this._drone = { drone, oscs, lfo };
-  }
+  /** Background drone removed — kept as a no-op so callers stay valid. */
+  startDrone() { /* background music removed */ }
 
   setIntensity(v) { this.intensity = Math.max(0, Math.min(1, v)); }
 
-  /** Duck the music under a big blast, then bring it back. level 0..1 */
-  duck(level = 0.35, seconds = 1.4) {
-    if (!this.musicGain || !this.ctx || this.ctx.state !== 'running') return;
-    const t = this.now, g = this.musicGain.gain;
-    g.cancelScheduledValues(t);
-    g.setTargetAtTime(0.32 * Math.max(0, Math.min(1, level)), t, 0.04);
-    g.setTargetAtTime(0.32, t + seconds, 0.6);
-  }
+  /** There is no background music any more, so there is nothing to duck. */
+  duck() { /* no music */ }
 
   _makeAmb(name) {
     const c = this.ctx;
@@ -165,11 +137,12 @@ export class AudioEngine {
     const v = this._amb[name] || (this._amb[name] = this._makeAmb(name));
     const t = this.now;
     const lv = Math.max(0, Math.min(1, level));
-    this._ambWant[name] = { lv, t: performance.now() };
-    const target = lv * (name === 'fire' ? 0.5 : name === 'water' ? 0.34 : 0.4);
-    v.g.gain.setTargetAtTime(target, t, 0.3);
-    v.lg.gain.setTargetAtTime(target * 0.35, t, 0.3);
+    const target = lv * (name === 'fire' ? 0.26 : name === 'water' ? 0.2 : 0.28);
+    v.g.gain.setTargetAtTime(target, t, lv > 0.02 ? 0.25 : 0.12);
+    v.lg.gain.setTargetAtTime(target * 0.35, t, lv > 0.02 ? 0.25 : 0.12);
     if (name === 'wind') v.f.frequency.setTargetAtTime(340 + 340 * lv, t, 0.4);
+    if (lv > 0.02) this._ambWant[name] = { lv, t: performance.now() };
+    else { this._ambWant[name] = { lv: 0, t: -1e9 }; v.g.gain.setTargetAtTime(0.0001, t, 0.1); v.lg.gain.setTargetAtTime(0.0001, t, 0.1); }
   }
 
   /** Fade out any ambience whose owner stopped refreshing it (prevents loops). */
@@ -178,20 +151,20 @@ export class AudioEngine {
     const t = this.now;
     for (const name in this._amb) {
       const want = this._ambWant[name];
-      if (!want) continue;
-      if (nowMs - want.t > 800) {
+      if (!want || want.lv <= 0.02) continue;
+      if (nowMs - want.t > 450) {
         const v = this._amb[name];
-        v.g.gain.setTargetAtTime(0.0001, t, 0.25);
-        v.lg.gain.setTargetAtTime(0.0001, t, 0.25);
+        v.g.gain.setTargetAtTime(0.0001, t, 0.16);
+        v.lg.gain.setTargetAtTime(0.0001, t, 0.16);
         want.lv = 0;
-        want.t = nowMs;
+        want.t = -1e9;
       }
     }
   }
 
   stopMusic() {
     if (this._drone) { try { this._drone.lfo?.stop?.(this.now); } catch { /* ok */ } for (const o of this._drone.oscs) try { o.stop?.(this.now); } catch { /* ok */ } this._drone.drone?.disconnect?.(); } this._drone = null;
-    this.musicGain?.gain?.setValueAtTime(0.0001, this.now);
+    this.musicGain?.gain?.setValueAtTime(0, this.now);
   }
 
   // Old attack/void/chant/element placeholder bank removed. Gameplay now emits
@@ -213,45 +186,16 @@ export class AudioEngine {
     else if (name === 'ignite') { this.noise({ dur: 0.5, peak: 0.10 * gain, filter: 'lowpass', freq: 300, sweepTo: 1600 }); this.noise({ when: 0.05, dur: 0.14, peak: 0.06 * gain, filter: 'bandpass', freq: 2600, q: 3 }); }
     else if (name === 'splash') { this.noise({ dur: 0.35, peak: 0.11 * gain, filter: 'bandpass', freq: 1700, sweepTo: 500, q: 1.1 }); }
     else if (name === 'wind') { this.noise({ dur: 0.5, peak: 0.09 * gain, filter: 'bandpass', freq: 520, sweepTo: 1300, q: 3.4 }); }
-    else if (name === 'drum') { this.tone({ freq: 95, slide: 45, d: 0.16, peak: 0.12 * gain, dest: this.musicGain }); this.noise({ dur: 0.07, peak: 0.04 * gain, dest: this.musicGain }); }
     else if (name === 'victory' || name === 'defeat' || name === 'conch' || name === 'gong') {
       const notes = name === 'defeat' ? [7, 3, 0] : [0, 7, 12];
-      notes.forEach((n, i) => this.tone({ freq: NOTE(n), d: 0.7, a: 0.04, peak: 0.04 * gain, when: i * 0.1, dest: this.musicGain }));
+      notes.forEach((n, i) => this.tone({ freq: NOTE(n), d: 0.7, a: 0.04, peak: 0.13 * gain, when: i * 0.1 }));
+      if (name === 'conch') this.noise({ dur: 0.9, a: 0.08, peak: 0.1 * gain, filter: 'bandpass', freq: 520, q: 1.6, sweepTo: 760 });
     }
   }
 
   // ------------------------------------------------------- combat music
-  /** Called every beat by the game loop; picks a drum/tala pattern. */
-  tickMusic(dt, intensity) {
-    if (!this.ctx) return;
-    this._musicT = (this._musicT ?? 0) + dt;
-    this.setIntensity(intensity);
-    const beat = 0.36 - intensity * 0.06; // speeds up with intensity
-    if (this._musicT < beat) return;
-    this._musicT = 0;
-    this._beat = (this._beat ?? 0) + 1;
-    const b = this._beat;
-    // mridangam-ish pattern (aditala flavour)
-    const pattern = intensity > 0.66 ? [1, 1, 1, 1, 1, 1, 1, 1]
-      : intensity > 0.33 ? [1, 0, 1, 0, 1, 1, 0, 1]
-        : [1, 0, 0, 0, 1, 0, 0, 0];
-    if (pattern[b % 8]) this.sfx('drum', { gain: 0.5 + intensity * 0.5, heavy: b % 2 ? 1 : 0.7 });
-    // melody motif from the raga, sparse at low intensity
-    if (b % 4 === 0 || (intensity > 0.5 && Math.random() < 0.5)) {
-      const deg = RAGA[Math.floor(Math.random() * RAGA.length)];
-      const oct = Math.random() < 0.4 ? 12 : 0;
-      const t0 = this.now;
-      const o = this.ctx.createOscillator(); o.type = 'triangle';
-      o.frequency.value = NOTE(deg + oct + 12);
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.03 + intensity * 0.03, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
-      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
-      o.connect(g).connect(lp).connect(this.musicGain).connect(this.reverb);
-      o.start(t0); o.stop(t0 + 0.55);
-    }
-  }
+  /** Background combat music removed: the old drum/melody sequencer is a no-op. */
+  tickMusic() { /* background music removed */ }
 
   setVolume(v) {
     const vol = Math.max(0, Math.min(1, Number(v)));
@@ -261,5 +205,5 @@ export class AudioEngine {
     try { window.localStorage?.setItem('astra_vol', String(vol)); } catch { /* ignore */ }
   }
 
-  resume() { if (!this.ctx || this.ctx.state === 'closed') return; this.startDrone(); this.musicGain.gain.setValueAtTime(.32, this.now); this.ctx.resume().catch(() => {}); }
+  resume() { if (!this.ctx || this.ctx.state === 'closed') return; this.ctx.resume().catch(() => {}); }
 }

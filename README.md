@@ -80,10 +80,13 @@ Every element has its own material language now — no two astras share an effec
 Field statuses (burning, soaked, bound, still, venom) show on the enemy roster chips; your own
 haste/illusion/cooldown chips sit under the health bars. Looping field ambience follows fire,
 wet ground and wind, and any loop that stops being refreshed fades itself out within ~0.8 s
-so nothing can drone on. Every astra has both a cast and an impact voice; the two void astras
-open with a vacuum drone (infrasonic sub, reversed inhale, dissonant gongs, whispers, slow
-heartbeat) and detonate with a sub-collapse burst. Audio also adds water surge/splash, cyclone
-howl, meteor whistle, delayed thunder and blade cuts; music ducks under big blasts.
+so nothing can drone on. Ground fires burn out in about 8 s and wet ground dries in about
+5 s, so fire/water ambience fades within seconds of a cast. There is **no background music**
+(drone and drum/melody sequencer are disabled); only astra, impact, movement and UI SFX play.
+Every astra has both a cast and an impact voice; the two void astras tear the sky open with a
+loud vacuum voice (mid moan, reversed inhale, howl, gongs, eerie whistles, heartbeat, sub) and
+detonate with a tearing shockwave burst. Audio also adds water surge/splash, cyclone howl,
+meteor whistle, delayed thunder and blade cuts.
 
 **Recovery**: every astra has a short recovery after it is cast (0.7 s for thunder up to 8 s for
 Brahmashira; holding costs 1.5×). The slot fills dark while it recovers — the next press is
@@ -131,7 +134,7 @@ resolution dynamically to hold 60 fps, and `?quality=low|medium|high` in the URL
 - `src/fx/` — FX director (particles, shader bursts, lightning, decals), nature shaders, black holes, Pashupatastra ribbon
 - `src/world/` — procedural environment, living elements (fire/water/wind), destruction
 - `src/core/` — renderer pipeline (HDR, bloom, cinematics, planar mirror, adaptive resolution), input, math, merge
-- `src/audio/audio.js` — procedural Web Audio SFX + adaptive raga music
+- `src/audio/audio.js` — procedural Web Audio SFX (no background music) + field ambience
 - `src/ui/hud.js` — HUD and screens
 
 See `AGENTS.md` for agent/development conventions.
