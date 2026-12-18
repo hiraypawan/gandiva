@@ -184,10 +184,9 @@ export class Elements {
     return iz * N + ix;
   }
 
-  cellCenter(i) {
-    const ix = i % N, iz = (i / N) | 0;
-    return [(ix + 0.5) * CELL - HALF, (iz + 0.5) * CELL - HALF];
-  }
+  cellX(i) { return ((i % N) + 0.5) * CELL - HALF; }
+  cellZ(i) { return (((i / N) | 0) + 0.5) * CELL - HALF; }
+  cellCenter(i) { return [this.cellX(i), this.cellZ(i)]; }
 
   fireAt(x, z) {
     const i = this._idx(x, z);
@@ -416,7 +415,7 @@ export class Elements {
     let lit = 0;
     for (let k = 0; k < maxDraw; k++) {
       const i = list[k];
-      const [cx, cz] = this.cellCenter(i);
+      const cx = this.cellX(i), cz = this.cellZ(i);
       const f = Math.min(1.6, this.fire[i]);
       const gy = terrainHeight(cx, cz);
       const fl = 0.82 + 0.18 * Math.sin(time * 13 + cx * 3.1 + cz * 2.3);
@@ -437,12 +436,12 @@ export class Elements {
     if (lit && cam) {
       let bi = -1, bd = 1e9;
       for (let k = 0; k < maxDraw; k++) {
-        const [cx, cz] = this.cellCenter(list[k]);
+        const cx = this.cellX(list[k]), cz = this.cellZ(list[k]);
         const d = (cx - cam.position.x) ** 2 + (cz - cam.position.z) ** 2;
         if (d < bd) { bd = d; bi = k; }
       }
       if (bi >= 0) {
-        const [cx, cz] = this.cellCenter(list[bi]);
+        const cx = this.cellX(list[bi]), cz = this.cellZ(list[bi]);
         this.light.position.set(cx, terrainHeight(cx, cz) + 1.6, cz);
         this.light.intensity = (18 + 26 * Math.min(1.5, this.fire[list[bi]])) * (0.85 + 0.15 * Math.sin(time * 17));
       }
@@ -469,7 +468,7 @@ export class Elements {
       this._flameAmbT -= dt;
       if (this._flameAmbT <= 0) {
         this._flameAmbT = 0.4;
-        const near = this._list.length ? this.cellCenter(this._list[0]) : null;
+        const near = this._list.length ? [this.cellX(this._list[0]), this.cellZ(this._list[0])] : null;
         const level = Math.min(1, this._list.length / 26);
         this.audio.ambient('fire', level, near ? { x: near[0], y: 1.2, z: near[1] } : null);
         this.audio.ambient('water', Math.min(1, this._wetList.length / 40), null);

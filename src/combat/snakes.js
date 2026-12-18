@@ -148,9 +148,9 @@ export class SnakeSwarm {
       if (tgt && d < 1.15 && !s.passive) {
         sp = 0;
         if (s.biteCd <= 0) {
-          s.biteCd = 0.55;
+          s.biteCd = 0.70;
           s.biteT = 0.2;
-          this.onHit(tgt, 9, 'snake');
+          this.onHit(tgt, 7, 'snake');
           if (this.fx) this.fx.sparkBurst(new THREE.Vector3(tgt.pos.x, 1.0, tgt.pos.z), { count: 8, color: 0x8cff6a, speed: 4, size: 0.45, life: 0.4, gravity: 6 });
           if (Math.random() < 0.4) this.audio?.sfx?.('snakeHiss', { gain: 0.6 });
         }

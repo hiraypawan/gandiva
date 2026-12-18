@@ -48,6 +48,9 @@ const css = `
     letter-spacing: 0; color: #ecd9b0; opacity: .88; white-space: nowrap; }
   .slot.fire { transform: translateY(-4px) scale(1.07); border-color: #ffd27a;
     box-shadow: 0 0 26px rgba(255,140,40,.6), 0 0 10px rgba(255,200,120,.7); }
+  .slot .cd { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--cd, 0) * 100%); background: rgba(6,4,8,.68); border-radius: 0 0 6px 6px; pointer-events: none; }
+  .slot.cool .glyph { opacity: .42; }
+  .slot.cool .nm { opacity: .6; }
   .slot.sel { transform: translateY(-8px) scale(1.16); border-color: #fff0c8;
     box-shadow: 0 0 30px rgba(255,210,120,.75), 0 0 60px rgba(255,150,50,.35), 0 4px 14px rgba(0,0,0,.6); z-index: 2; }
   .slot.sel .nm { color: #fff3d6; }
@@ -143,6 +146,11 @@ const css = `
   .chip .cb i { display: block; height: 100%; transform-origin: left; transition: transform .12s linear;
     background: linear-gradient(90deg, #c08a2a, #f5c860); }
   .team-col.right .chip .cb i { background: linear-gradient(90deg, #8a1f12, #e2502a); }
+  .hud-buffs { display: flex; gap: 4px; margin-top: 4px; min-height: 12px; flex-wrap: wrap; }
+  .hud-buffs .bf { font: 9px 'Cinzel', serif; letter-spacing: .09em; padding: 1px 5px; border-radius: 3px;
+    background: rgba(20,14,10,.72); border: 1px solid rgba(255,210,140,.35); color: #ffd9a0; }
+  .hud-buffs .bf.bad { border-color: rgba(255,120,90,.5); color: #ffb0a0; }
+  .hud-buffs .bf.good { border-color: rgba(150,240,180,.45); color: #baffd0; }
   .chip .cs { font-size: 9px; letter-spacing: .09em; color: #ffb37a; height: 10px; line-height: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chip.me { border-color: rgba(255,220,140,.6); }
   .chip.dead { opacity: .32; }
@@ -314,6 +322,7 @@ export class HUD {
         <div class="hud-name"><span class="n cinzel">WARRIOR</span><span class="t">The Oathbound</span></div>
         <div class="bar"><div class="fill hp ghost"></div><div class="fill hp"></div><div class="tick"></div></div>
         <div class="bar"><div class="fill karma"></div></div>
+        <div class="hud-buffs"></div>
       </div>
 
       <div class="hud-guide">
@@ -345,6 +354,8 @@ export class HUD {
     this.hpGhost = this.root.querySelector('.hp.ghost');
     this.karmaFill = this.root.querySelector('.karma');
     this.hotbarEl = this.root.querySelector('.hud-hotbar');
+    this.buffsEl = this.root.querySelector('.hud-buffs');
+    this._buffSig = '';
     this.guideEl = this.root.querySelector('.hud-guide');
     this.guideName = this.root.querySelector('.hud-guide .gname');
     this.guideRow = this.root.querySelector('.hud-guide .grow');
@@ -406,6 +417,7 @@ export class HUD {
         <span class="key">${KEY_LABEL[i]}</span>
         <span class="glyph">${GLYPH[a.id] ?? '✦'}</span>
         <span class="nm">${a.name.replace('astra', '')}</span>
+        <i class="cd"></i>
       `;
       // tap / click a slot to pick the astra (touch devices have no number keys)
       el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); this.onSelectAstra?.(i); });
@@ -440,6 +452,28 @@ export class HUD {
     this.focusFill.style.transform = `scaleX(${Math.max(p.focusMeter / 100, p.charge || 0)})`;
     this.cross.style.setProperty('--ring-scale', (1 + (p.charge || 0) * 0.6).toFixed(2));
     this.guideBar.style.transform = `scaleX(${Math.max(0, Math.min(1, p.charge || 0))})`;
+  }
+
+  /** Slot recovery fill: map of astra id -> seconds remaining. */
+  setCooldowns(map) {
+    const full = { agni: 0.9, varuna: 1.2, vayu: 0.8, naga: 2.5, gandharva: 3.0, sammohana: 2.5, indra: 0.7, brahma: 3.0, rudra: 4.0, anjalika: 2.0, pashupata: 0, brahmashira: 8.0 };
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      const a = ASTRAS[i];
+      const rem = map[a.id] || 0;
+      slot.el.classList.toggle('cool', rem > 0.03);
+      slot.el.style.setProperty('--cd', Math.min(1, rem / (full[a.id] || 1)).toFixed(3));
+      if (a.id === 'pashupata') slot.el.classList.toggle('spent', !(rem > 0.03) && this._pashupataSpent === true);
+    }
+  }
+
+  /** Player buff/status chips under the health bars. */
+  setBuffs(list) {
+    if (!this.buffsEl) return;
+    const sig = list.map((b) => b.k + ':' + b.t).join('|');
+    if (sig === this._buffSig) return;
+    this._buffSig = sig;
+    this.buffsEl.innerHTML = list.map((b) => `<span class="bf ${b.cls || ''}">${b.t}</span>`).join('');
   }
 
   /** Highlight the chosen astra (index -1 = plain stick) and show its guide. */

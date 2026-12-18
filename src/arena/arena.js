@@ -117,6 +117,7 @@ export class Arena {
       onBigBlast: () => {
         this.env?.scareBirds?.();
         this.elephants?.startle?.(1);
+        this.audio?.duck?.(0.28, 1.6);
       },
     });
     // settings (volume / sensitivity / quality) shared with the menu screens
@@ -436,7 +437,25 @@ export class Arena {
       fx,
       peaceful: this.peaceful,
       fireScale: (this.fireScale ?? 1) * (this.powers.confuseT > 0 ? 1.75 : 1),
+      aimError: this.powers.confuseT > 0 ? 0.45 : 0,
+      fireAt: (x, z) => this.elements.fireAt(x, z),
     };
+    // fire burns the player too in a real fight (practice mode stays safe)
+    if (!this.peaceful && !player.dead) {
+      const fire = this.elements.fireAt(player.pos.x, player.pos.z);
+      this._fireHurtT = (this._fireHurtT ?? 0) - dt;
+      if (fire > 0.45 && this._fireHurtT <= 0) {
+        this._fireHurtT = 0.45;
+        player.takeDamage(3.5 * fire);
+        audio.sfx('hurt', { gain: 0.5 });
+      }
+    }
+    // player buff / status chips (speed, confusion, soak)
+    this.hud.setBuffs?.([
+      ...(this.powers.speedT > 0 ? [{ k: 'spd', t: `HASTE ${this.powers.speedT.toFixed(1)}s`, cls: 'good' }] : []),
+      ...(this.powers.confuseT > 0 ? [{ k: 'cnf', t: `ILLUSION ${this.powers.confuseT.toFixed(1)}s`, cls: 'good' }] : []),
+      ...(this.powers.cooldowns ? Object.keys(this.powers.cooldowns).slice(0, 3).map((id) => ({ k: id, t: `${id.toUpperCase()} ${this.powers.cooldowns[id].toFixed(1)}s`, cls: 'bad' })) : []),
+    ]);
     for (const f of this.fighters) f.update(dt, ctx);
 
     this._updateHoming();
@@ -552,7 +571,7 @@ export class Arena {
       if (t < 1) continue;
       _aimClosest.copy(origin).addScaledVector(fwd, t);
       const miss = _aimClosest.distanceTo(_aimTarget);
-      if (miss < bestMiss) { bestMiss = miss; best = f; }
+      if (miss < bestMiss && !this._sightBlocked(origin, _aimTarget)) { bestMiss = miss; best = f; }
     }
     if (best) {
       this._aimSnapped = true;
@@ -569,12 +588,31 @@ export class Arena {
    * knock: 'blast' | 'fire' | 'water' | 'wind' | 'lightning' | 'void' | 'light'
    * dir: optional unit XZ direction (wind shoves along the gust, not radially)
    */
-  _aoeDamage(center, radius, dmg, { byPlayer = true, field = 0, knock = 'blast', dir = null, knockMul = 1, wet = 0 } = {}) {
+  /** True when a standing building blocks the line between two points. */
+  _sightBlocked(a, b) {
+    const buildings = this.destruction?.buildings;
+    if (!buildings) return false;
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const l2 = dx * dx + dz * dz || 1;
+    for (const bl of buildings) {
+      if (bl.destroyed) continue;
+      const t = clamp(((bl.x - a.x) * dx + (bl.z - a.z) * dz) / l2, 0, 1);
+      if (t < 0.08 || t > 0.92) continue;
+      const px = a.x + dx * t, pz = a.z + dz * t;
+      if (Math.hypot(px - bl.x, pz - bl.z) < bl.radius * 0.8) return true;
+    }
+    return false;
+  }
+
+  _aoeDamage(center, radius, dmg, { byPlayer = true, field = 0, knock = 'blast', dir = null, knockMul = 1, wet = 0, stagger = 0 } = {}) {
     const KNOCK = { blast: 1, fire: 0.8, water: 0.6, wind: 1.7, lightning: 0.5, void: 1.15, light: 0.9 };
     const km = (KNOCK[knock] ?? 1) * knockMul;
     let hits = 0;
     for (const f of this.enemies) {
       if (f.dead) continue;
+      // vertical range: an effect far above or below the fighter does not reach it
+      const dy = Math.abs((f.pos.y ?? 0) - (center.y ?? 0));
+      if (dy > radius * 0.9 + 2.2) continue;
       const d = Math.hypot(f.pos.x - center.x, f.pos.z - center.z);
       if (d > radius) continue;
       // wet foes take more from lightning and cannot burn
@@ -597,6 +635,10 @@ export class Arena {
         f.knock.x += ux * push; f.knock.z += uz * push;
       }
       if (field > 0) f.fireTimer = Math.max(f.fireTimer, field);
+      if (stagger > 0) {
+        f.stunT = Math.max(f.stunT || 0, stagger);
+        f.aiming = false; f.aimT = 0;
+      }
       if (byPlayer) {
         this.player.addKarma(2);
         this.fx.impact('flesh', new THREE.Vector3(f.pos.x, 1.3, f.pos.z), null, { scale: 0.8 });

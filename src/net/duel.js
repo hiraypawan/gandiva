@@ -50,7 +50,12 @@ export class OnlineDuel {
     // Pinned ESM, fetched only after a deliberate online action. No accounts or keys.
     const { joinRoom } = await import(/* @vite-ignore */ 'https://esm.sh/trystero@0.27.0');
     if (this.closed) return;
-    this.room = joinRoom({ appId: 'astra-yug-gandiva-duel-v1', identity: 'none', maxUsers: 2 }, code);
+    // Optional TURN relays for strict NAT / mobile carriers. Provide them with
+    // window.ASTRA_TURN = [{ urls: 'turn:host:3478', username: 'u', credential: 'p' }].
+    const turn = (typeof window !== 'undefined' && Array.isArray(window.ASTRA_TURN)) ? window.ASTRA_TURN : null;
+    const roomCfg = { appId: 'astra-yug-gandiva-duel-v1', identity: 'none', maxUsers: 2 };
+    if (turn && turn.length) roomCfg.turnConfig = turn;
+    this.room = joinRoom(roomCfg, code);
     this.pose = this.room.makeAction('pose'); this.event = this.room.makeAction('event');
     this.unsub.push(this.pose.onMessage((p, c) => this.receivePose(p, c.peerId)));
     this.unsub.push(this.event.onMessage((m, c) => this.receive(m, c.peerId)));
@@ -215,7 +220,10 @@ export class OnlineDuel {
   /** Host: apply the damage the guest's astras dealt to us. */
   hostTakeHit(d) {
     const a = this.a, p = a.player;
-    const dmg = Math.max(0, Math.min(MAX_HIT, Number(d) || 0));
+    // The guest reports raw damage; clamp it to the ceiling a single astra can
+    // legitimately deal (venom/snake ticks arrive as many small packets).
+    const cap = Math.min(MAX_HIT, 260);
+    const dmg = Math.max(0, Math.min(cap, Number(d) || 0));
     if (!this.started || this.closed || p.dead || dmg <= 0) return;
     if (p.parryTimer > 0) { a.audio.sfx('parry'); a.stats.parries++; return; }
     p.takeDamage(dmg, { heavy: true });

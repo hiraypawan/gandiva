@@ -48,7 +48,11 @@ packet immediately.
 Every astra cast is sent once as a compact `cast` event: astra id, gesture mode,
 combo, charge, the resolved aim point and, for the ground-centred astras, the
 caster origin (or the slash endpoints for Pashupatastra). The caster resolves its
-own damage and visuals locally. The opponent replays the cast with a dedicated
+own damage and visuals locally. The host also clamps every guest damage packet to the largest
+burst a single astra can deal, so a modified client cannot claim an impossible hit. Strict
+NAT / mobile carriers can be served by supplying TURN relays in `window.ASTRA_TURN` (an array
+of RTCIceServer entries) before the duel starts; without them only STUN is used.
+ The opponent replays the cast with a dedicated
 visual-only routine that now runs the same element language as the caster
 (fire bloom and meteor, water surge and crown, cyclone, cloud deck and rain,
 chain lightning, void rifts, serpent arrow, pacifying rings, blade wave, light

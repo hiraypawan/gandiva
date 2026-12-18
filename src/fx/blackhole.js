@@ -42,6 +42,12 @@ export class BlackHoles {
     // shared geometries / materials (no per-cast allocation)
     this._coreGeo = new THREE.SphereGeometry(0.8, 16, 12);
     this._coreMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    // accretion disc: a thin glowing ring that tips toward the camera and spins
+    this._discGeo = new THREE.RingGeometry(0.95, 1.75, 48, 1);
+    this._discMat = new THREE.MeshBasicMaterial({
+      color: 0xffb060, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide,
+    });
     this._jetGeo = new THREE.CylinderGeometry(0.03, 0.28, 5.6, 10, 1, true);
     this._jetGeo.translate(0, 2.8, 0); // grows upward from the rift, flipped for the twin
     this._jetTemplate = new THREE.ShaderMaterial({
@@ -88,6 +94,16 @@ export class BlackHoles {
     jetDn.rotation.z = 0.16;
     g.add(jetDn);
 
+    // accretion disc: tilted glowing ring around the maw
+    const discMat = addMat(this._discMat.clone());
+    discMat.color.set(color);
+    discMat.opacity = 0.48;
+    const disc = new THREE.Mesh(this._discGeo, discMat);
+    disc.rotation.x = Math.PI * 0.42;
+    disc.rotation.z = 0.25;
+    disc.renderOrder = 3;
+    g.add(disc);
+
     // light is borrowed from the fixed FX pool (never adds a new light to the scene)
     this.fx?._acquireLight?.(color, 80 * scale, 44 * scale, pos.x, pos.y, pos.z, life + 0.5);
 
@@ -95,7 +111,7 @@ export class BlackHoles {
     g.scale.setScalar(0.01);
     this.scene.add(g);
     const h = {
-      g, core, shroud, jetUp, jetDn, mats,
+      g, core, shroud, jetUp, jetDn, disc, discMat, mats,
       pos: pos.clone(), scale, life, maxLife: life, t: 0,
       color: new THREE.Color(color),
       onBurst, keepOpen, burst: false, seed: Math.random() * 10, eaten: 0,
@@ -193,6 +209,12 @@ export class BlackHoles {
         0.6 * (1 + 0.06 * Math.cos(time * 15 + h.seed)),
       );
       h.shroud.material.opacity = 0.82 * fade;
+      if (h.disc) {
+        h.disc.rotation.z += dt * 1.9;
+        h.disc.rotation.x = Math.PI * 0.42 + 0.12 * Math.sin(h.t * 2.2 + h.seed);
+        h.discMat.opacity = (0.34 + 0.2 * Math.sin(time * 13 + h.seed)) * fade;
+        h.disc.scale.setScalar(1 + 0.06 * Math.sin(time * 7 + h.seed));
+      }
       const ja = (0.72 + 0.28 * Math.sin(time * 21 + h.seed)) * fade;
       h.jetUp.material.uniforms.uAlpha.value = ja;
       h.jetDn.material.uniforms.uAlpha.value = ja;

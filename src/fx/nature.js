@@ -576,6 +576,7 @@ export class NatureFX {
     this.scene.remove(it.mesh);
     if (it.mats) for (const m of it.mats) m.dispose();
     else if (it.mat) it.mat.dispose();
+    if (it.geos) for (const g of it.geos) g.dispose();
   }
 
   _applyColors(mat, colors) {
@@ -664,9 +665,11 @@ export class NatureFX {
   /** Rising black smoke column above a fire. */
   smokeColumn(pos, { radius = 2, height = 8, life = 2.2, color = null } = {}) {
     const cols = color ? [0x0e0d0c, color] : [0x0e0d0c, 0x3a3632];
-    return this._spawn('smoke', this.geoColumn, pos, {
+    const it = this._spawn('smoke', this.geoColumn, pos, {
       life, scale: [radius, height, radius], colors: cols, grow: 0.75, fadePow: 1.25, renderOrder: 4,
     });
+    if (it) it.isSmoke = true;
+    return it;
   }
 
   /** Falling fireball: flies from the sky to the target over `delay`, then fires onImpact. */
@@ -860,6 +863,59 @@ export class NatureFX {
     });
   }
 
+  /** Rising vajra sigil: a glowing diamond + ring that marks a thunder strike. */
+  vajraMark(pos, { size = 3, color = 0xcfdfff, life = 0.6 } = {}) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const octa = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), mat);
+    octa.scale.set(size * 0.34, size * 0.9, size * 0.34);
+    g.add(octa);
+    const ringMat = mat.clone();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 28), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.scale.setScalar(size);
+    g.add(ring);
+    g.position.copy(pos);
+    g.position.y += 0.3;
+    this.scene.add(g);
+    return this._push({ kind: 'glyph', mesh: g, mat, mats: [mat, ringMat], geos: [octa.geometry, ring.geometry], t: 0, life, grow: 0.25, fadePow: 1.2, spin: 2.4, rise: size * 0.5 });
+  }
+
+  /** Trident sigil for the Pashupatastra cut ends: three ash-blue prongs on a ring. */
+  tridentMark(pos, { size = 3, color = 0xcfe0ff, life = 0.8 } = {}) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const mats = [mat];
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, size * 1.1, 6), mat);
+    shaft.position.y = size * 0.55;
+    g.add(shaft);
+    for (const x of [-0.34, 0, 0.34]) {
+      const prong = new THREE.Mesh(new THREE.ConeGeometry(0.075, x === 0 ? size * 0.8 : size * 0.55, 6), mat);
+      prong.position.set(x * size * 0.5 * 2, size * (x === 0 ? 1.25 : 0.95), 0);
+      g.add(prong);
+    }
+    const ringMat = mat.clone();
+    mats.push(ringMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.72, 26), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.scale.setScalar(size * 0.8);
+    g.add(ring);
+    g.position.copy(pos);
+    g.position.y += 0.15;
+    this.scene.add(g);
+    return this._push({ kind: 'glyph', mesh: g, mat, mats, geos: [shaft.geometry, ...g.children.filter((c) => c.geometry && c !== shaft).map((c) => c.geometry)], t: 0, life, grow: 0.15, fadePow: 1.1, spin: 0.9, rise: size * 0.55 });
+  }
+
+  /** Blow smoke columns away (a gale clears the smoke of a fire). */
+  clearSmoke(pos, radius = 8) {
+    let n = 0;
+    for (const it of this.items) {
+      if (!it.isSmoke) continue;
+      if (it.mesh.position.distanceTo(pos) < radius) { it.t = Math.max(it.t, it.life * 0.82); n++; }
+    }
+    return n;
+  }
+
   update(dt, time) {
     this.time = time;
     const cam = this.camera;
@@ -919,6 +975,18 @@ export class NatureFX {
       if (it.kind === 'points') {
         const env = Math.min(1, it.t / 0.12 + 0.15) * Math.pow(Math.max(0, 1 - k), it.fadePow);
         for (const m of mats) { if (!m.uniforms) continue; m.uniforms.uTime.value = time; m.uniforms.uAlpha.value = env; }
+        if (k >= 1) { this._dispose(it); this.items.splice(i, 1); }
+        continue;
+      }
+
+      if (it.kind === 'glyph') {
+        const k = Math.min(1, it.t / it.life);
+        const rise = 1 - Math.pow(1 - k, 2);
+        it.mesh.position.y += dt * it.rise * (1 - k * 0.6);
+        it.mesh.rotation.y += dt * it.spin;
+        const sc = 0.6 + 0.5 * rise;
+        it.mesh.scale.setScalar(sc);
+        for (const m of mats) m.opacity = (1 - k) * 0.9;
         if (k >= 1) { this._dispose(it); this.items.splice(i, 1); }
         continue;
       }

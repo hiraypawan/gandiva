@@ -130,6 +130,15 @@ export class AudioEngine {
 
   setIntensity(v) { this.intensity = Math.max(0, Math.min(1, v)); }
 
+  /** Duck the music under a big blast, then bring it back. level 0..1 */
+  duck(level = 0.35, seconds = 1.4) {
+    if (!this.musicGain || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.now, g = this.musicGain.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(0.32 * Math.max(0, Math.min(1, level)), t, 0.04);
+    g.setTargetAtTime(0.32, t + seconds, 0.6);
+  }
+
   _makeAmb(name) {
     const c = this.ctx;
     const src = c.createBufferSource(); src.buffer = this.attacks.noise; src.loop = true;

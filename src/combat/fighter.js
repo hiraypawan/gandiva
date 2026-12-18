@@ -371,6 +371,28 @@ export class Fighter {
     let vx = (dirx * advance * this.speed + -dirz * this.strafeDir * this.speed * strafe) * wetSlow;
     let vz = (dirz * advance * this.speed + dirx * this.strafeDir * this.speed * strafe) * wetSlow;
 
+    // fire scares them off: step out of burning ground toward cooler soil
+    if (ctx.fireAt) {
+      const f0 = ctx.fireAt(this.pos.x, this.pos.z);
+      if (f0 > 0.35) {
+        const gx = ctx.fireAt(this.pos.x + 1.6, this.pos.z) - ctx.fireAt(this.pos.x - 1.6, this.pos.z);
+        const gz = ctx.fireAt(this.pos.x, this.pos.z + 1.6) - ctx.fireAt(this.pos.x, this.pos.z - 1.6);
+        const gl = Math.hypot(gx, gz) || 1;
+        vx -= (gx / gl) * this.speed * 1.6;
+        vz -= (gz / gl) * this.speed * 1.6;
+      }
+      // a running storm makes them scatter away from the storm centre
+      const st = ctx.storm;
+      if (st) {
+        const sx = this.pos.x - st.center.x, sz = this.pos.z - st.center.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd < st.spread * 0.7 && sd > 0.5) {
+          vx += (sx / sd) * this.speed * 1.2;
+          vz += (sz / sd) * this.speed * 1.2;
+        }
+      }
+    }
+
     // keep a little distance from team-mates so the line does not collapse
     for (const c of combatants) {
       if (!c || c === this || c.dead || c.team !== this.team) continue;
@@ -459,7 +481,7 @@ export class Fighter {
     ty += 0.5 * GRAVITY_ARROW * flight * flight;
 
     const dir = new THREE.Vector3(tx - origin.x, ty - origin.y, tz - origin.z).normalize();
-    const spread = (1 - this.tier.accuracy) * 0.11;
+    const spread = (1 - this.tier.accuracy) * 0.11 + (ctx.aimError ?? 0) * 0.24;
     dir.x += (Math.random() - 0.5) * spread;
     dir.y += (Math.random() - 0.5) * spread * 0.5;
     dir.z += (Math.random() - 0.5) * spread;

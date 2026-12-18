@@ -10,21 +10,26 @@ import { clamp } from '../core/math.js';
 const HOLD_T = 0.28;      // seconds before a press becomes a charge
 const CHARGE_T = 0.85;    // seconds to reach full charge
 const COMBO_WINDOW = 0.8; // seconds between clicks to keep a combo
+/** Per-astra recovery time (s). Hold casts cost 1.5x. Pashupatastra is one-use. */
+export const ASTRA_COOLDOWN = {
+  agni: 0.9, varuna: 1.2, vayu: 0.8, naga: 2.5, gandharva: 3.0, sammohana: 2.5,
+  indra: 0.7, brahma: 3.0, rudra: 4.0, anjalika: 2.0, pashupata: 0, brahmashira: 8.0,
+};
 
 /** Short guide text shown in the HUD for the selected astra. */
 export const POWER_INFO = {
-  agni: { click: 'Fire burst at the mark. It spreads through grass and houses.', combo: 'Faster clicks throw bigger waves of flame.', hold: 'Meteor: a pillar of fire that burns a wide ring.' },
-  varuna: { click: 'Water burst: puts out fire and leaves wet ground.', combo: 'More water, wider puddle.', hold: 'Tidal wave: floods a big ring and stuns foes.' },
-  vayu: { click: 'Wind feeds fire: more oxygen, fire leaps and grows.', combo: 'Click 3 times quickly: gale blows fire out and dries water.', hold: 'Held gust: big quench and dry.' },
-  naga: { click: 'Serpents swarm and hunt foes for 5 s. Cast at your feet to guard you.', combo: 'More snakes (up to 20 live).', hold: 'A big swarm of snakes.' },
-  gandharva: { click: 'Illusion clones run at foes and draw their arrows.', combo: 'More clones (up to 12 live).', hold: 'Many clones + a burst of speed.' },
-  sammohana: { click: 'Freezes every foe in the ring for 2 s.', combo: 'Wider ring, longer freeze.', hold: 'Huge ring, 2.6 s freeze.' },
-  indra: { click: 'Sky thunder strikes the mark on every click.', combo: 'Each click calls its own bolt.', hold: 'Black thunder cloud: one huge bolt at the crosshair.' },
-  brahma: { click: 'A black hole opens in the sky, then bursts on the mark.', combo: '—', hold: 'Bigger hole, longer charge, bigger blast.' },
-  rudra: { click: 'Storm rises: 3 lightning strikes on the field.', combo: '—', hold: 'Long storm: 7 strikes over a wide field.' },
-  anjalika: { click: 'A giant six-winged flaming arrow roars out at blazing speed.', combo: '—', hold: 'Giant arrow at full power.' },
-  pashupata: { click: 'Hold LMB and drag the aim to paint a line in the air or on the ground. Release slashes all along it: foes, arrows, serpents, buildings, land.', combo: '—', hold: 'The line reaches 18 m. Time slows while you draw. Look up to draw in the air.' },
-  brahmashira: { click: 'Sky turns black. 5 black holes open, then all burst on the mark.', combo: '—', hold: 'Stronger burst (it still costs you 14 life).' },
+  agni: { click: 'Fire bloom at the mark. It burns, spreads through grass and houses; burning foes keep taking damage.', combo: 'Faster clicks throw bigger blooms.', hold: 'Meteor: a fireball falls from the sky — watch the warning ring.' },
+  varuna: { click: 'Water surge: a real wave that puts out fire, soaks the ground and slows soaked foes.', combo: 'More water, wider wave.', hold: 'Tidal wave flood: big stun, douses everything, leaves puddles.' },
+  vayu: { click: 'Cyclone shoves foes along your aim and scatters their arrows. It feeds fire.', combo: 'Click 3 times quickly: a gale blows fire out, clears smoke and dries water.', hold: 'Held gale: big quench and dry.' },
+  naga: { click: 'A serpent arrow flies to the mark and binds (roots) it, then the swarm hunts for 5 s.', combo: 'More serpents (up to 20 live).', hold: 'A big swarm; the bind lasts longer.' },
+  sammohana: { click: 'Freezes every foe in the ring for 2 s (a heavy blow wakes them early).', combo: 'Wider ring, longer freeze.', hold: 'Huge ring, 2.6 s freeze.' },
+  gandharva: { click: 'Illusion clones + phantom sounds run at foes and draw their arrows; foes aim badly and fire slower.', combo: 'More clones (up to 12 live).', hold: 'Many clones + a burst of speed.' },
+  indra: { click: 'Cloud + thunder strikes the mark; arcs chain to nearby foes. Wet ground widens the chain and hits harder.', combo: 'Each click calls its own bolt.', hold: 'Black thunder cloud: one huge bolt, big chain.' },
+  brahma: { click: 'A void opens in the sky, pulls foes inward, implodes and bursts on the mark.', combo: '—', hold: 'Bigger rift, longer pull, bigger blast.' },
+  rudra: { click: 'Storm cloud + rain: 3 telegraphed strikes inside the aimed zone.', combo: '—', hold: 'Long storm: 7 strikes. A second cast feeds the running storm.' },
+  anjalika: { click: 'A six-winged flaming arrow roars out; it singes the ground behind it and executes a spent foe.', combo: '—', hold: 'Giant arrow at full power.' },
+  pashupata: { click: 'Hold LMB and drag the aim to paint a line: release sends a blade wave down it, cutting foes, arrows, serpents, buildings and your own light arrows. One use per battle.', combo: '—', hold: 'The line reaches 18 m. Time slows while you draw.' },
+  brahmashira: { click: 'Sky darkens: 5 rifts pull foes, then burst in sequence and detonate on the mark.', combo: '—', hold: 'Stronger burst (it still costs life, never below 5).' },
 };
 
 function featherGeo(len = 1, wid = 0.3) {
@@ -73,6 +78,9 @@ export class Powers {
     this.storm = null;
     this.stormT = 0;
     this.pashupataUsed = false;
+    this.cooldowns = {};
+    this._hudCdT = 0;
+    this.windVortex = null;
     this.flying = [];
     this.pending = []; // [{t, fn}]
     this._enemyScratch = []; // reused each update — no per-frame array allocation
@@ -113,6 +121,9 @@ export class Powers {
     this.speedT = 0; this.confuseT = 0;
     this.storm = null; this.stormT = 0;
     this.pashupataUsed = false;
+    this.cooldowns = {};
+    this.windVortex = null;
+    this.hud?.setCooldowns?.(this.cooldowns);
     for (const f of this.flying) this.scene.remove(f.group);
     this.flying.length = 0;
     this.pending.length = 0;
@@ -236,6 +247,26 @@ export class Powers {
     }
     if (this.confuseT > 0) this.confuseT -= dt;
 
+    // ---- a live cyclone bends the grass and lifts tufts (env vortex, same system the void uses)
+    if (this.windVortex) {
+      const wv = this.windVortex;
+      wv.t -= dt;
+      if (wv.t > 0) this.env?.setVortex?.(wv.x, wv.y, wv.z, wv.r, wv.s);
+      else this.windVortex = null;
+    }
+
+    // ---- per-astra recovery timers (HUD slot lock)
+    let cdChanged = false;
+    for (const id in this.cooldowns) {
+      const v = this.cooldowns[id] - dt;
+      if (v <= 0) { delete this.cooldowns[id]; cdChanged = true; }
+      else { this.cooldowns[id] = v; }
+    }
+    if (this.hud?.setCooldowns && (cdChanged || time - this._hudCdT > 0.08)) {
+      this._hudCdT = time;
+      this.hud.setCooldowns(this.cooldowns);
+    }
+
     // ---- LMB gesture
     const mL = !!input?.mouse?.left;
     const pressed = !!input?.mousePressed?.left;
@@ -325,13 +356,19 @@ export class Powers {
   // ---------------------------------------------------------------- gesture
   _press(astra) {
     const p = this.player;
+    // recovery lock: the slot must finish cooling down before it can be pressed again
+    if (astra && this.cooldowns[astra.id] > 0) {
+      this.audio?.sfx?.('ui');
+      this.hud?.toast?.(astra.name, `Recovering… ${this.cooldowns[astra.id].toFixed(1)} s`, 700);
+      return;
+    }
+    if (astra && astra.id === 'pashupata' && this.pashupataUsed) {
+      this.hud?.toast?.('PASHUPATASTRA', 'Spent — one use per battle.', 1300);
+      this.audio?.sfx?.('ui');
+      return;
+    }
     this.holding = true; this.holdT = 0; this.charging = false; this.chargeVal = 0; p.charge = 0;
     if (astra && astra.id === 'pashupata') {
-      if (this.pashupataUsed) {
-        this.hud?.toast?.('PASHUPATASTRA', 'Spent — one use per battle.', 1300);
-        this.audio?.sfx?.('ui');
-        return;
-      }
       this.drawing = true;
       this._chargeSound = this.audio?.attack({ type: 'charge', astra: 'pashupata', position: p.pos });
       this.pashupata.begin();
@@ -412,6 +449,8 @@ export class Powers {
   // ---------------------------------------------------------------- casting
   _cast(astra, mode, combo, q) {
     const p = this.player;
+    const cd = (ASTRA_COOLDOWN[astra.id] ?? 0.8) * (mode === 'hold' ? 1.5 : 1);
+    if (cd > 0) this.cooldowns[astra.id] = cd;
     p.pulseGada?.(mode === 'hold' ? 1.4 : 1);
     this.onCast?.(astra);
     this.onCastSync?.(astra, mode, combo, q);
@@ -485,6 +524,20 @@ export class Powers {
   }
 
   _wetFoe(f, dur = 6) { f.wetT = Math.max(f.wetT || 0, dur); }
+
+  /** Short-lived pooled light so elements actually light the field. */
+  _light(color, intensity, dist, pos, ttl = 0.9) {
+    this.fx?._acquireLight?.(color, intensity, dist, pos.x, pos.y, pos.z, ttl);
+  }
+
+  /** Freeze a foe: interrupt its draw, block the next shot until it wakes. */
+  _stunFoe(f, dur) {
+    f.stunT = Math.max(f.stunT || 0, dur);
+    f.aiming = false;
+    f.aimT = 0;
+    f.aimDraw = 0;
+    f.fireTimer = Math.max(f.fireTimer || 0, dur + 0.25);
+  }
 
   /** Nearest living foe to a point (used for execute + bind). */
   _nearestFoe(x, z, maxDist = 3.2) {
@@ -574,6 +627,7 @@ export class Powers {
       this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r * 1.25, 0x8fd8ff, 0.7, gy + 0.09);
       this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.6, 0x3f8fd8, 1.6);
       this.audio?.attack({ type: 'impact', astra: 'varuna', position: base, power: 1.2 });
+      this._light(0x4fa8ff, 26, 18, { x: gp.x, y: gy + 1.6, z: gp.z }, 1.4);
       this._aoeStun(gp, r * 0.95, 30 + q * 16, 1.0 + q * 0.5);
       this._fireDouseNotice(doused, astra);
       this.fx?.flash(0x9fdcff, 0.16);
@@ -593,6 +647,7 @@ export class Powers {
     this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r * 1.2, 0x8fd8ff, 0.6, gy + 0.09);
     this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.5, 0x3f8fd8, 1.4);
     this.audio?.attack({ type: 'impact', astra: 'varuna', position: base, power: 0.85 + combo * 0.1 });
+    this._light(0x4fa8ff, 16, 14, { x: gp.x, y: gy + 1.2, z: gp.z }, 1.0);
     this.aoe(gp, r, 20 + combo * 6, { knock: 'water', wet: 6 });
     this.fx?.grade?.(0x3f9fff, 0.15 + combo * 0.04);
     this._fireDouseNotice(doused, astra);
@@ -605,7 +660,7 @@ export class Powers {
       const d = Math.hypot(f.pos.x - center.x, f.pos.z - center.z);
       if (d > radius) continue;
       this.hurt(f, dmg * (1 - 0.3 * d / radius), 'water');
-      f.stunT = Math.max(f.stunT, stun * (1 - 0.35 * d / radius));
+      this._stunFoe(f, stun * (1 - 0.35 * d / radius));
       this._wetFoe(f, 7);
       if (f.knock) {
         const dx = f.pos.x - center.x, dz = f.pos.z - center.z;
@@ -628,6 +683,7 @@ export class Powers {
       const r = 7 + combo * 0.6;
       const res = this.elements.wind(gp.x, gp.z, r, 'stoke', 1 + combo * 0.3);
       this.nature?.cyclone(base, { radius: r * 0.55, height: 9 + combo * 1.6, life: 1.4, power: 0.7 + combo * 0.2 });
+      this.windVortex = { x: gp.x, y: gy + 4, z: gp.z, r: r * 0.9, s: 0.6 + combo * 0.1, t: 1.4 };
       this.fx?.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 24, color: 0xf0e6d4, speed: 10, size: 0.55, life: 0.9, gravity: -2, up: 0.5 });
       this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 18, color: 0xc4b08c, speed: 7, size: 2.6, life: 1.4, up: 0.3, spread: 1.8 });
       this.audio?.attack({ type: 'cyclone', astra: 'vayu', position: base, power: 0.7 + combo * 0.15 });
@@ -643,12 +699,14 @@ export class Powers {
     const r = 11 + q * 4;
     const res = this.elements.wind(gp.x, gp.z, r, 'quench', 1.4 + q * 0.8);
     this.nature?.cyclone(base, { radius: r * 0.55, height: 15 + q * 4, life: 1.8, power: 1.2 + q * 0.4 });
+    this.windVortex = { x: gp.x, y: gy + 5, z: gp.z, r: r * 0.95, s: 1.0 + q * 0.25, t: 1.9 };
     this.fx?.dustBurst({ x: gp.x, y: gy + 0.5, z: gp.z }, { count: 34, color: 0xd8cbb4, speed: 12, size: 3.2, life: 1.8, up: 0.4, spread: 2.6 });
     this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 12, color: 0x4a4238, speed: 6, size: 2.6, life: 1.8, up: 0.9 });
     this.fx?.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 46, color: 0xf2e8d6, speed: 17, size: 0.55, life: 0.8, gravity: -2, up: 0.4 });
     this.audio?.attack({ type: 'cyclone', astra: 'vayu', position: base, power: 1.2 + q * 0.3 });
     this.audio?.ambient?.('wind', 0.85);
     const cut = this._scatterArrows(gp.x, gp.z, r);
+    this.nature?.clearSmoke(base, r * 1.25);
     this.aoe(gp, r * 0.9, 22 + q * 10, { knock: 'wind', dir, knockMul: 2.3 + q * 0.6 });
     this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.25, 0xcfc0a6, 1.3);
     this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.08, gp.z), r * 0.9, 0xe4d8c0, 0.6, gy + 0.08);
@@ -731,8 +789,7 @@ export class Powers {
       if (!f || f.dead) continue;
       const d = Math.hypot(f.pos.x - gp.x, f.pos.z - gp.z);
       if (d > r) continue;
-      f.stunT = Math.max(f.stunT, dur);
-      f.aiming = false;
+      this._stunFoe(f, dur);
       f.stunWake = 30;
       this.hurt(f, 7, 'stun');
       this.fx.sparkBurst({ x: f.pos.x, y: 1.4, z: f.pos.z }, { count: 14, color: 0xffd0e6, speed: 4, size: 0.6, life: 1.1, gravity: -1.4, up: 0.9 });
@@ -793,11 +850,13 @@ export class Powers {
       chained++;
     }
     this.nature?.shockDome(new THREE.Vector3(aim.x, gy + 0.8, aim.z), { radius: r * 0.7, life: 0.45, colors: [0x6a8cff, 0xffffff] });
+    this.nature?.vajraMark(new THREE.Vector3(aim.x, gy, aim.z), { size: hold ? 4.2 + q : 2.6 + combo * 0.2, color: 0xcfdfff, life: hold ? 0.7 : 0.5 });
+    this._light(0xbfd4ff, hold ? 60 : 32, hold ? 24 : 16, { x: aim.x, y: gy + 2.2, z: aim.z }, hold ? 0.9 : 0.5);
     this.fx.pulseRing?.(new THREE.Vector3(aim.x, gy + 0.08, aim.z), r * 1.35, 0xbfd4ff, 0.6, gy + 0.08);
     this.fx.groundGlow?.(aim.x, gy + 0.07, aim.z, r * 1.6, 0x8fb4ff, 1.0);
     this.fx.sparkBurst(ground, { count: hold ? 70 : 34, color: 0xd8e8ff, speed: hold ? 19 : 14, size: 0.6, life: 0.8, gravity: 10, up: 0.6 });
     this.fx.dustBurst({ x: aim.x, y: gy + 0.3, z: aim.z }, { count: hold ? 22 : 12, color: 0x4a4a52, speed: 8, size: 3.0, life: 1.8, up: 0.3, spread: 1.6 });
-    this.aoe(ground, r, dmg, { knock: 'lightning' });
+    this.aoe(ground, r, dmg, { knock: 'lightning', stagger: 0.22 + (wet ? 0.15 : 0) });
     this.destruction?.blast({ x: aim.x, y: gy, z: aim.z }, r * 0.85, astra, { scale: hold ? 1.1 + q * 0.3 : 0.7 });
     // thunder arrives a beat after the flash
     this.audio?.attack({ type: 'impact', astra: 'indra', position: ground, power: hold ? 1.3 : 0.9 });
@@ -862,6 +921,7 @@ export class Powers {
             this.destruction?.debrisRain?.(gp.x, gy, gp.z, 22 + (this._bhEaten || 0), { power: 1.0 + scale * 0.35, radius: radius * 0.4 });
             this.env?.react?.(gp.x, gp.z, radius * 0.85, { scorch: 0.75, flatten: 0.9, ember: 0.3 });
             this.fx.flash(0xfff0c8, 0.32);
+            this._light(0x9a5cff, 44, 22, { x: gp.x, y: gy + 2.0, z: gp.z }, 1.1);
             this.player.camShake = Math.max(this.player.camShake, 1.2);
             this.fx.hitStopPulse?.(0.07);
             this.onBigBlast?.();
@@ -881,6 +941,16 @@ export class Powers {
     const radius = mode === 'hold' ? 5.2 : 4.2;
     const dmg = mode === 'hold' ? 24 + q * 8 : 22;
     const spread = mode === 'hold' ? 10 : 7;
+    if (this.storm) {
+      // a second storm feeds the running one instead of cutting it short
+      this.storm.left += n;
+      this.storm.strikes += n;
+      this.storm.dmg = Math.max(this.storm.dmg, dmg);
+      this.storm.spread = Math.max(this.storm.spread, spread);
+      this.stormT = Math.max(this.stormT, dur + 0.9);
+      this.hud?.toast?.(astra.name, `The storm swells: +${n} strikes`, 1300);
+      return;
+    }
     this.storm = { astra, center: gp.clone(), strikes: n, left: n, gap: dur / n, next: 0.12, radius, spread, dmg };
     this.stormT = dur + 0.9;
     this.env?.setSky?.({ storm: 1, tintAmt: 0.62, tint: 0x3a4a72 });
@@ -926,7 +996,9 @@ export class Powers {
           this.fx.sparkBurst(ground, { count: 30, color: 0xffb199, speed: 13, size: 0.6, life: 0.8, gravity: 10, up: 0.6 });
           this.fx.dustBurst({ x, y: gy + 0.3, z }, { count: 12, color: 0x4a4238, speed: 6, size: 2.8, life: 1.6, up: 0.3 });
           this.fx.pulseRing?.(new THREE.Vector3(x, gy + 0.08, z), s.radius * 1.1, 0xffb0a0, 0.4, gy + 0.08);
-          this.aoe(ground, s.radius, s.dmg, { knock: 'lightning' });
+          this.nature?.vajraMark(new THREE.Vector3(x, gy, z), { size: 2.0, color: 0xffd0c0, life: 0.35 });
+          this._light(0xffb0a0, 22, 14, { x, y: gy + 1.6, z }, 0.55);
+          this.aoe(ground, s.radius, s.dmg, { knock: 'lightning', stagger: 0.14 });
           this.destruction?.blast({ x, y: gy, z }, s.radius * 0.9, s.astra, { scale: 0.7 });
           this.fx.grade?.(0xff6a4a, 0.14, { ca: 0.18 });
           this.fx.hitStopPulse?.(0.03);
@@ -1033,6 +1105,11 @@ export class Powers {
       if (a.lightT <= 0) {
         a.lightT = 0.09;
         this.fx?._acquireLight?.(0xffb040, 22 * a.scale, 13 * a.scale, a.pos.x, a.pos.y, a.pos.z, 0.18);
+      }
+      a.scorchT = (a.scorchT ?? 0) - dt;
+      if (a.scorchT <= 0 && a.pos.y < 7) {
+        a.scorchT = 0.045;
+        this.fx?.groundScorch?.(a.pos.x, a.pos.z, 1.5 * a.scale, 9);
       }
       a.trailT -= dt;
       if (a.trailT <= 0) {
@@ -1187,6 +1264,19 @@ export class Powers {
       }
     }
 
+    // 3b) your own flying arrows of light are cut down mid-flight too
+    for (let i = this.flying.length - 1; i >= 0; i--) {
+      const fl = this.flying[i];
+      if (nearestIdx(fl.pos.x, fl.pos.y, fl.pos.z)[0] < 2.6) {
+        fl.sound?.stop();
+        this.scene.remove(fl.group);
+        this.fx.sparkBurst(fl.pos, { count: 20, color: 0xffe0a0, speed: 9, size: 0.6, life: 0.7, gravity: 3 });
+        this.fx.sparkBurst(fl.pos, { count: 12, color: 0xcfe0ff, speed: 7, size: 0.55, life: 0.6, gravity: 2 });
+        this.flying.splice(i, 1);
+        cutArrows++;
+      }
+    }
+
     // 4) loose rubble and debris caught in the stroke are blasted away
     if (this.destruction?.frags) {
       for (const f of this.destruction.frags) {
@@ -1257,6 +1347,7 @@ export class Powers {
     for (const end of [pts[0], pts[pts.length - 1]]) {
       const ey = Math.max(0.1, terrainHeight(end.x, end.z) + 0.08);
       this.fx.pulseRing(new THREE.Vector3(end.x, ey, end.z), 3.4 * power, 0xcfe0ff, 0.6, ey);
+      this.nature?.tridentMark(new THREE.Vector3(end.x, ey, end.z), { size: 2.4 * power, color: 0xcfe0ff, life: 0.8 });
     }
     const mid = pts[(pts.length / 2) | 0];
     this.audio?.attack({ type: 'blade', astra: 'pashupata', position: mid, power });

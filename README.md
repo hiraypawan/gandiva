@@ -77,9 +77,18 @@ Every element has its own material language now — no two astras share an effec
 | Pashupatastra (`-`) | A drawn line that a blade wave sweeps along, ash-blue sparks. | Cuts foes, arrows, serpents, buildings and earth — one use per battle. |
 | Brahmashira (`=`) | Five rifts that pull, burst in sequence, then a final detonation; the sky fades back. | Costs life on cast but can never drop you below 5. |
 
-Field statuses (burning, soaked, bound, still, venom) show on the enemy roster chips. Looping
-field ambience follows fire, wet ground and wind. Audio adds water surge/splash, cyclone howl,
-meteor whistle, delayed thunder and blade cuts.
+Field statuses (burning, soaked, bound, still, venom) show on the enemy roster chips; your own
+haste/illusion/cooldown chips sit under the health bars. Looping field ambience follows fire,
+wet ground and wind. Audio adds water surge/splash, cyclone howl, meteor whistle, delayed
+thunder and blade cuts; music ducks under big blasts.
+
+**Recovery**: every astra has a short recovery after it is cast (0.7 s for thunder up to 8 s for
+Brahmashira; holding costs 1.5×). The slot fills dark while it recovers — the next press is
+refused until it clears. Pashupatastra stays spent for the rest of the battle.
+
+**The field fights back**: a cyclone bends the grass and lifts tufts like the void does, fire
+burns you too in a real fight (not in practice), fire and storm scatter enemy fighters, wet
+ground slows them and carries lightning, and a heavy blow wakes a stunned foe.
 
 ## Touch controls (phones & tablets)
 
