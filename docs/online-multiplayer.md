@@ -21,26 +21,49 @@ the placeholder attack bank, and integrate lifecycle/mobile fixes centrally.
 ## Transport and authority
 
 src/net/duel.js uses Trystero 0.27.0 (single lazy CDN entry, default public Nostr
-strategy). identity:none allows two windows in the same browser profile.
-Host and guest handshake distinct roles, bind one peer and validate protocol,
-round, finite numeric bounds, pose length/flags and cadence. A 15 Hz compact
-seven-number pose contains position, yaw/pitch, draw and defensive flags.
-Each player predicts their own movement; the existing remote rig interpolates.
-Only release/spawn/impact and HP messages are reliable discrete game events;
-HP also refreshes at 15 Hz. No full scene or per-frame render state is synced.
-The host computes arrow trajectory, collisions, damage and the result. The
-guest renders host-created arrows, never resolves damage. Online arrows do
-not destroy buildings; this avoids unsynchronized random rubble/world state.
-Local release audio is immediate; guest projectile appearance waits for the
-host echo. There is no rollback, server anti-cheat or full lag compensation;
-reported guest defence/position is only bounded, not independently trusted.
+strategy). identity:none allows two windows in the same browser profile. Host and
+guest handshake distinct roles, bind one peer and validate protocol, round,
+finite numeric bounds, pose length/flags and cadence. A 15 Hz compact seven-number
+pose carries position, yaw/pitch, charge and defensive flags. Each player predicts
+their own movement; the existing remote rig interpolates. A pose that is far from
+the last one is rejected only for fresh samples: after a 500 ms gap the next pose
+is accepted as a resync instead of freezing the remote forever.
+
+The host owns both players' health. Damage is routed through game logic rather
+than arrows: the remote fighter's takeDamage is replaced so every local astra,
+gada hit, snake bite and venom tick is accumulated instead of applied. The host
+subtracts that from the guest's HP directly; the guest batches the same amount
+and sends one `hit` packet per 67 ms tick, which the host applies to its own
+player through player.takeDamage (so dodge/parry still apply). HP then refreshes
+at 15 Hz; the host's own player is read straight from player.hp every fixed step.
+Guest self-damage (Brahmashira's 14 life) is reported the same way so the next
+health packet cannot undo it.
+
+Every astra cast is sent once as a compact `cast` event: astra id, gesture mode,
+combo, charge, the resolved aim point and, for the ground-centred astras, the
+caster origin (or the slash endpoints for Pashupatastra). The caster resolves its
+own damage and visuals locally. The opponent replays the cast with a dedicated
+visual-only routine (coloured bursts, lightning, black holes, flame/water/wind
+columns, telegraphs, fire/water/wind fields, terrain scorch, shared destruction
+and the spatial impact audio) at the same point, never applying damage. Snakes
+and illusion clones are spawned as passive visuals so they cannot bite on the
+receiving side. A cast is rejected if its astra id is unknown or no point is
+finite/bounded. No full scene, particle state or per-frame render state is synced.
+PvP world destruction (buildings, craters, grass history) is simulated on each
+client from the same cast points, so small rubble differences between the two
+fields are expected and purely visual.
 
 Room codes are eight cryptographically generated characters. Join links use
 the current origin/path (including Vercel preview/local origins), with ?room=.
-No secrets or credentials are embedded. Losing a peer pauses and clears the
-session. No silent reconnect or migration: return to the lobby and rejoin.
-An interval checks heartbeat/timeouts and is cleared on leave. Public relays
-and STUN are third-party servers; direct connectivity can still require TURN.
+No secrets or credentials are embedded. Losing a peer closes the session and
+returns the player to the online lobby with the reason; there is no silent
+reconnect or migration. An interval checks heartbeat/timeouts and is cleared on
+leave. Public relays and STUN are third-party servers; direct connectivity can
+still require TURN. Pausing is symmetric: the paused player's field freezes for
+the other side too, resuming locally while the opponent is still paused is
+refused with a message, and the opponent's resume releases the frozen side
+automatically. Rematch is negotiated in-room (`rematch`) and restarts both
+clients through the normal match setup.
 
 ## Alternatives reviewed (18 December 2026)
 
@@ -130,14 +153,17 @@ persisted mute/master controls. No claim of quality without auditioning.
   Play Again. Menu keeps only its animated title scene, not combat updates.
 
 Flagged, not fixed: real-device performance/audio balance; all-network NAT
-reachability; missing authenticated anti-cheat/host migration; complete online
-astra replication; deterministic cross-client destructible environments.
-No speculative gameplay balancing or unrelated art changes were made.
+reachability; missing authenticated anti-cheat/host migration; deterministic
+cross-client destructible environments (rubble and grass history are simulated
+per client from the same cast points and may differ slightly). No speculative
+gameplay balancing or unrelated art changes were made.
 
 ## Validation status
 
-Acorn parsed each changed JavaScript module during authoring. Added five Node
-regression tests are intentionally dependency-light (node:test/assert).
-No game, tests, Vite build or realtime session was run by the authoring tool.
-Run npm test and npm run build, then follow the two-window/device and solo
-regression checklist in README before merging. Audio remains untested by ear.
+`npm test` (8 dependency-light node:test assertions) and `npm run build` pass.
+The online module was additionally exercised with two simulated peers over a
+fake transport: handshake, pose exchange, all twelve astra replays (click and
+hold), host/guest damage authority, health sync, match end, rematch, pause and
+disconnect. No real browser, WebRTC session or mobile device has run the game
+yet; audio remains untested by ear. Follow the two-window/device and solo
+regression checklist in README before relying on it.

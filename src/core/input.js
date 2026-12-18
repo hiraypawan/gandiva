@@ -49,6 +49,7 @@ export class Input {
     this.mousePressed = { left: false, right: false };
     this.wheel = 0;
     this.locked = false;
+    this.lockBlocked = false; // pointer lock refused / unavailable in this browser
     this.enabled = true;
     this.touchMode = false;
 
@@ -96,6 +97,8 @@ export class Input {
     window.addEventListener('wheel', this._onWheel, { passive: true });
     window.addEventListener('blur', this._onBlur);
     document.addEventListener('pointerlockchange', this._onLockChange);
+    this._onLockError = () => { this.lockBlocked = true; };
+    document.addEventListener('pointerlockerror', this._onLockError);
     canvas.addEventListener('contextmenu', this._onContext);
 
     // Touch devices: build the on-screen controls (hidden until the fight starts).
@@ -145,11 +148,35 @@ export class Input {
   }
 
   requestLock() {
-    if (this.locked || this.touchMode) return;
+    if (this.locked || this.touchMode || this.lockBlocked) return;
     try {
       const p = this.canvas.requestPointerLock?.();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch { /* browser refused the request; a canvas click retries */ }
+      if (p && typeof p.catch === 'function') p.catch(() => { this.lockBlocked = true; });
+      else if (!this.canvas.requestPointerLock) this.lockBlocked = true;
+    } catch { this.lockBlocked = true; /* lock unavailable (embedded / headless) */ }
+  }
+
+  /** View while the mouse is not captured yet: look and keys pass through, but
+   *  the click that grabs the pointer cannot also start an attack. */
+  noFireView() {
+    if (!this._noFireView) {
+      const self = this;
+      this._noFireView = {
+        mouse: {
+          get left() { return false; }, get right() { return self.mouse.right; },
+          get dx() { return self.mouse.dx; }, get dy() { return self.mouse.dy; },
+        },
+        mousePressed: { get left() { return false; }, get right() { return self.mousePressed.right; } },
+        touchMode: self.touchMode,
+        isDown: (c) => self.isDown(c),
+        wasPressed: (c) => self.wasPressed(c),
+        consume: (c) => self.consume(c),
+        consumeAny: (c) => self.consumeAny(c),
+        requestLock: () => {},
+        setTouchVisible: () => {},
+      };
+    }
+    return this._noFireView;
   }
 
   isDown(code) { return this.down.has(code); }
@@ -191,6 +218,7 @@ export class Input {
     window.removeEventListener('wheel', this._onWheel);
     window.removeEventListener('blur', this._onBlur);
     document.removeEventListener('pointerlockchange', this._onLockChange);
+    document.removeEventListener('pointerlockerror', this._onLockError);
     this.touchRoot?.remove();
   }
 

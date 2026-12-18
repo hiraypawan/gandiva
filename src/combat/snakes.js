@@ -41,7 +41,7 @@ export class SnakeSwarm {
     this._tongueMat = tongueMat;
   }
 
-  spawn(origin, aim, { count = 6, guard = false } = {}) {
+  spawn(origin, aim, { count = 6, guard = false, passive = false } = {}) {
     const ox = origin.x, oz = origin.z;
     for (let k = 0; k < count; k++) {
       if (this.snakes.length >= MAX_SNAKES) this._remove(this.snakes[0]);
@@ -78,7 +78,7 @@ export class SnakeSwarm {
         life: LIFE, guard: guard && k < Math.ceil(count / 2),
         orbit: Math.random() * Math.PI * 2,
         aim: new THREE.Vector3(aim.x, 0, aim.z),
-        biteCd: 0, target: null, phase: Math.random() * 10, biteT: 0,
+        biteCd: 0, target: null, phase: Math.random() * 10, biteT: 0, passive,
       });
     }
     this.audio?.sfx?.('snakeHiss');
@@ -145,7 +145,7 @@ export class SnakeSwarm {
       let dx = wantX - s.pos.x, dz = wantZ - s.pos.z;
       const d = Math.hypot(dx, dz) || 1;
       let sp = s.speed;
-      if (tgt && d < 1.15) {
+      if (tgt && d < 1.15 && !s.passive) {
         sp = 0;
         if (s.biteCd <= 0) {
           s.biteCd = 0.55;

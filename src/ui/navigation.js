@@ -28,10 +28,11 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
   const previousMenu = screens.onMenu;
   screens.onMenu = () => { generation++; setStatus(''); previousMenu?.(); };
   back.onclick = () => screens.onMenu();
-  async function lobby(initial = '') {
+  async function lobby(initial = '', message = '') {
     a.toTitle(); const token = ++generation; status.hidden = true;
     screens.state = 'online';
-    const screen = screens._screen(`<section class="online-panel"><h1 style="font-size:32px">ONLINE BOW DUEL</h1><p>Two players, direct WebRTC. Solo astras are unchanged. Public relays introduce peers; no account or owner-run server.</p><button data-host>HOST A ROOM</button><label>Room code<input data-code maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8-letter room code"></label><button data-join>JOIN ROOM</button><p data-status role="status">Host a room or enter an invitation code.</p><label data-share hidden>Share this join link<input data-link readonly aria-label="Join link"><button data-copy>COPY LINK</button></label><p>Strict NAT/mobile networks may need TURN and can fail to connect. Try Wi-Fi or another network. Keep both tabs visible.</p><button data-back>BACK TO MAIN MENU</button></section>`);
+    const screen = screens._screen(`<section class="online-panel"><h1 style="font-size:32px">ONLINE ASTRA DUEL</h1><p>Two players, direct WebRTC. All twelve astras, the gada and the field are live. Pick an astra with 1–= and cast with left mouse; first warrior to fall loses.</p><button data-host>HOST A ROOM</button><label>Room code<input data-code maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8-letter room code"></label><button data-join>JOIN ROOM</button><p data-status role="status">Host a room or enter an invitation code.</p><label data-share hidden>Share this join link<input data-link readonly aria-label="Join link"><button data-copy>COPY LINK</button></label><p>Strict NAT/mobile networks may need TURN and can fail to connect. Try Wi-Fi or another network. Keep both tabs visible.</p><button data-back>BACK TO MAIN MENU</button></section>`);
+    if (message) setStatus(message);
     const codeInput = screen.querySelector('[data-code]'); codeInput.value = initial;
     const hostButton = screen.querySelector('[data-host]'), joinButton = screen.querySelector('[data-join]');
     screen.querySelector('[data-back]').onclick = () => screens.onMenu();
@@ -52,6 +53,8 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
         const { OnlineDuel } = await import('../net/duel.js');
         if (token !== generation) return;
         const duel = new OnlineDuel(a, setStatus); a.online = duel;
+        // A dropped peer closes the session; let the lobby be used again.
+        duel.onClosed = () => { hostButton.disabled = joinButton.disabled = false; };
         await duel.connect(code, host);
       } catch (err) {
         if (token !== generation) return;
@@ -65,7 +68,7 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
   }
   const previousStart = screens.onStart;
   screens.onStart = mode => { generation++; setStatus(''); previousStart?.(mode); };
-  screens.onOnline = () => lobby();
+  screens.onOnline = (message) => lobby('', typeof message === 'string' ? message : '');
   screens.onExit = () => { generation++; exit(); };
   const update = () => {
     const playing = ['fight', 'pause', 'victory', 'defeat'].includes(a.state);

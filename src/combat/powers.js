@@ -44,7 +44,7 @@ export class Powers {
   constructor({
     scene, camera, player, fx, audio, hud, env, destruction, arrows, nature,
     elements, snakes, clones, blackHoles, pashupata,
-    getEnemies, getAim, isSnapped, aoe, hurt, melee, onCast, onBigBlast,
+    getEnemies, getAim, isSnapped, aoe, hurt, melee, onCast, onCastSync, onBigBlast,
   }) {
     this.scene = scene; this.camera = camera; this.player = player; this.fx = fx;
     this.audio = audio; this.hud = hud; this.env = env; this.destruction = destruction;
@@ -54,6 +54,7 @@ export class Powers {
     this.getEnemies = getEnemies; this.getAim = getAim; this.isSnapped = isSnapped;
     this.aoe = aoe; this.hurt = hurt; this.melee = melee;
     this.onCast = onCast || null;
+    this.onCastSync = onCastSync || null;
     this.onBigBlast = onBigBlast || null;
 
     this.selected = -1;
@@ -400,6 +401,7 @@ export class Powers {
     const p = this.player;
     p.pulseGada?.(mode === 'hold' ? 1.4 : 1);
     this.onCast?.(astra);
+    this.onCastSync?.(astra, mode, combo, q);
     this.audio?.attack({ type: 'cast', astra: astra.id, position: p.muzzle(), power: mode === 'hold' ? 1.3 : 0.8 });
     // cast flash at the gada head so every astra reads instantly from the stick
     const muz = p.muzzle();
@@ -910,7 +912,9 @@ export class Powers {
       this.pashupata.clear();
       return;
     }
-    this.onCast?.(ASTRAS.find((a) => a.id === 'pashupata'));
+    const astra = ASTRAS.find((a) => a.id === 'pashupata');
+    this.onCast?.(astra);
+    this.onCastSync?.(astra, 'draw', 1, 0, pts);
     this._cutLine(pts);
   }
 

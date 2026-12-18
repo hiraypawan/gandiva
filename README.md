@@ -93,17 +93,21 @@ resolution dynamically to hold 60 fps, and `?quality=low|medium|high` in the URL
 See `AGENTS.md` for agent/development conventions.
 
 
-## Online bow duel (experimental)
+## Online astra duel (experimental)
 
 Choose **Play Online**, then **Host a Room**. Share the generated link with one
 opponent. Opening a link with `?room=CODE` prefills Join; tap **Join Room** to
-connect. On desktop, click the field if pointer lock needs another gesture.
-Hold left mouse / touch STRIKE to draw, release to shoot; move, focus, dodge
-and parry using the existing controls. Both players have 100 HP. This first
-online mode is a bow duel: the twelve complex astras and AI team battles remain
-in the unchanged offline modes. Fight Again opens a new lobby, not an in-room
-rematch. Main Menu leaves the room; Exit stops rendering/audio and shows a
-Play Again screen (browsers generally cannot close their own tabs).
+connect. On desktop, click the field once to capture the mouse (the click that
+captures it does not cast).
+
+The online duel is the same fight as solo: pick one of the twelve astras with
+`1`–`=`, cast with left mouse (click, fast clicks, hold to charge), `Q` for the
+plain gada, `F` parry, `C` dodge, `RMB` focus, `Shift` run, `Space` jump. Both
+players have 100 HP and the first warrior to fall loses. **Fight Again** asks the
+opponent for a rematch on the same connection; **Main Menu** leaves the room. If
+the opponent leaves or times out you are returned to the online lobby. Exit
+stops rendering/audio and shows a Play Again screen (browsers generally cannot
+close their own tabs).
 
 The online module lazy-loads pinned Trystero 0.27.0 from esm.sh, using public
 Nostr signaling relays and STUN. Gameplay then travels over direct WebRTC.
@@ -113,24 +117,29 @@ and the CDN are external, and strict NAT/CGNAT networks may require TURN.
 There are no bundled TURN credentials, no guaranteed connectivity and no host
 migration. Anyone possessing a room code can attempt to join; use it with a
 trusted opponent. This is casual peer-hosted play, not cheat-resistant ranked
-multiplayer. Backgrounding or pausing suspends play; both players resume.
+multiplayer: the host owns both health totals, but each client resolves the
+astras it casts and reports their damage, so a modified client could lie.
+Backgrounding or pausing suspends play for both players; the field resumes when
+both are ready.
 
 ### Validation and test checklist
 
 `npm install`, `npm test`, `npm run build`, then `npm run dev -- --host`.
-The added Node tests cover packet validation, shot bounds, host authority and
-idempotent cleanup. Static JavaScript parsing was checked during authoring;
-**the game, build, new tests, WebRTC and audio have not been executed or heard
-in the authoring browser**. These checks must pass before merging.
+The Node tests cover packet validation, host/guest damage authority, pose
+resync, remote pause/resume and idempotent cleanup, and the online module was
+exercised with two simulated peers (handshake, astra casts, damage, rematch,
+pause). **Real-browser WebRTC, device performance and audio have not been
+verified.** These checks must pass before merging.
 
 1. Use two visible browser windows (not a background tab), host in one and
    join its link in the other. Test on two real devices over Wi-Fi as well.
    Camera/mouse pointer lock requires the focused window. Phone LAN access
    may need an HTTPS preview for secure browser APIs.
-2. Verify movement/aim, charged shots, HP/results, parry/dodge, duplicate-click
-   protection, leaving, timeout, pause/resume and creating another room.
+2. Verify movement/aim, astra selection and cast (click/combo/hold) for several
+   astras, that the opponent sees each cast, HP/results, parry/dodge, leaving,
+   timeout, pause/resume, rematch and creating another room.
 3. Repeat on iPhone/iPad Safari and Android Chrome: simultaneous move + drag
-   + STRIKE, rotation/URL-bar resizing, audio first tap, mute, menu and exit.
+   + astra buttons, rotation/URL-bar resizing, audio first tap, mute, menu and exit.
 4. In solo, try all twelve astras and each charge/impact. On headphones check
    front/back/left/right/distance, avoid excessive volume and tune the bass mix
    by ear. Procedural sound quality and mobile CPU/GPU cost remain unmeasured.

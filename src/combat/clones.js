@@ -42,7 +42,7 @@ export class Illusions {
     return pivot;
   }
 
-  spawn(playerPos, count = 4, enemies = []) {
+  spawn(playerPos, count = 4, enemies = [], passive = false) {
     const team = 0;
     for (let k = 0; k < count; k++) {
       if (this.clones.length >= MAX_CLONES) this._pop(this.clones[0], false);
@@ -94,6 +94,7 @@ export class Illusions {
         orbitDir: Math.random() < 0.5 ? 1 : -1,
         run: 12 + Math.random() * 3,
         hit: 0,
+        passive,
       };
       this.clones.push(c);
     }
@@ -148,8 +149,8 @@ export class Illusions {
         wx = tgt.pos.x + Math.cos(c.orbit) * want;
         wz = tgt.pos.z + Math.sin(c.orbit) * want;
         if (best < 1.8) {
-          // clone burst on contact
-          this.onHit(tgt, 7, 'clone');
+          // clone burst on contact (replayed remote clones never deal damage)
+          if (!c.passive) this.onHit(tgt, 7, 'clone');
           this._pop(c, true);
           continue;
         }

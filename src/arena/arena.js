@@ -111,6 +111,9 @@ export class Arena {
         const i = ASTRAS.indexOf(astra);
         if (i >= 0) this.hud.fireSlot(i);
       },
+      // Online: send the cast (and its aim point) to the opponent right after
+      // onCast, before the astra resolves its damage.
+      onCastSync: (astra, mode, combo, q, pts) => this.online?.castAstra?.(astra, mode, combo, q, pts),
       onBigBlast: () => {
         this.env?.scareBirds?.();
         this.elephants?.startle?.(1);
@@ -134,7 +137,7 @@ export class Arena {
 
   _wiring() {
     // tap / click an astra slot in the hotbar to select it (touch devices)
-    this.hud.onSelectAstra = (i) => { if (!this.online && this.state !== ARENA_STATE.TITLE) this.powers?.select(i); };
+    this.hud.onSelectAstra = (i) => { if (this.state !== ARENA_STATE.TITLE) this.powers?.select(i); };
     this.screens.onStart = (mode) => this.start(mode || this.mode);
     this.screens.onRestart = () => this.restart();
     this.screens.onResume = () => this.resume();
@@ -238,12 +241,25 @@ export class Arena {
       : `${cfg.label} · last team standing wins · T: practice / fight`, 2400);
     if (this.peaceful && !this.online) this.hud.toast('PRACTICE MODE', 'Foes follow and aim, but they do not shoot. Press T to turn the fight on.', 2500);
     this._updateRoster();
-    this.canvasLock?.();
+    // An online match starts from a network callback, where browsers refuse
+    // pointer lock; the canvas click grabs it instead.
+    if (!this.online?.starting) this.canvasLock?.();
   }
 
   restart() {
+    // Online: ask the opponent for a rematch on the same connection first.
+    if (this.online && !this.online.closed && this.online.requestRematch?.()) return;
     if (this.online) { this.toTitle(); this.screens.onOnline?.(); return; }
     this.start(this.mode);
+  }
+
+  /** Online duel: local astras cast, remote casts replayed, damage routed. */
+  onlineEnded(message) {
+    this.online = null;
+    if (this.screens.state === 'online') { this.screens.onOnline?.(message); return; }
+    if (this.state !== ARENA_STATE.FIGHT && this.state !== ARENA_STATE.PAUSE) return;
+    this.toTitle();
+    this.screens.onOnline?.(message);
   }
 
   toTitle() {
@@ -279,14 +295,18 @@ export class Arena {
     document.exitPointerLock?.();
   }
 
-  resume() {
+  resume(remote = false) {
     if (this.state !== ARENA_STATE.PAUSE || this.online?.closed) return;
-    this.online?.pause(false);
+    if (!remote && this.online?.remotePaused) {
+      this.hud.toast('WAITING', 'Your opponent is still paused. The field resumes when both are ready.', 1600);
+      return;
+    }
+    if (!remote) this.online?.pause(false);
     this.input?.reset?.(); this.input?.setTouchVisible?.(true); this.audio.resume();
     this.state = ARENA_STATE.FIGHT;
     this.input?.clearEdges?.();
     this.screens.hide();
-    this.canvasLock?.();
+    if (!remote) this.canvasLock?.();
   }
 
   _finish(victory) {
@@ -678,7 +698,7 @@ export class Arena {
   }
 
   onFighterHit(arrow, target) {
-    if (this.online?.started) { this.online.hitRemote(arrow); return; }
+    if (this.online?.started) return; // online damage is resolved by the caster, not by arrows
     if (!target || target.isPlayer) return;
     if (target.isClone) { this.illusions.popClone(target); return; }
     const byPlayer = arrow.team === 0 && !arrow.fromFighter;
