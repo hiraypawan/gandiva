@@ -338,12 +338,12 @@ export class Elements {
               // rain-soaked ground smothers fire
               this.fire[i] = Math.max(0, f - (0.9 + w) * step);
             } else {
-              // grass fuel burns down (about 8 s of flame per cell)
-              let nf = f - 0.095 * step;
+              // grass fuel burns down (about 3.5 s of flame per cell)
+              let nf = f - 0.28 * step;
               if (nf < 0.05) nf = 0;
               this.fire[i] = nf;
               // spread to dry neighbours only while the field is not already ablaze
-              if (nf > 0.5 && this._list.length < 60 && Math.random() < spreadP * 0.35) {
+              if (nf > 0.55 && this._list.length < 34 && Math.random() < spreadP * 0.22) {
                 const dir = (Math.random() * 4) | 0;
                 const nx = ix + (dir === 0 ? 1 : dir === 1 ? -1 : 0);
                 const nz = iz + (dir === 2 ? 1 : dir === 3 ? -1 : 0);
@@ -355,7 +355,7 @@ export class Elements {
             }
           }
           if (w > 0.001) {
-            const nw = w - 0.075 * step;
+            const nw = w - 0.22 * step;
             this.wet[i] = nw < 0.005 ? 0 : nw;
           }
         }

@@ -77,14 +77,16 @@ export class AttackAudio {
     if (this.voices.size >= 16) this.voices.values().next().value.stop();
     const c = this.ctx;
     const input = c.createGain(), panner = c.createPanner();
-    panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse';
-    panner.refDistance = 5; panner.maxDistance = 170; panner.rolloffFactor = 1.1;
+    // equalpower is much cheaper than HRTF and never glitches on mobile Safari
+    panner.panningModel = 'equalpower'; panner.distanceModel = 'inverse';
+    panner.refDistance = 9; panner.maxDistance = 190; panner.rolloffFactor = 0.85;
     const send = c.createGain(); send.gain.value = 0.3;
     input.connect(panner); panner.connect(this.bus); panner.connect(send).connect(this.reverb);
     const nodes = [input, panner, send], sources = [];
     let stopped = false;
     const voice = {
       input, nodes, sources,
+      life: lifetime, maxDur: Math.max(0.1, lifetime - 0.1),
       move: (p) => {
         if (!p) return;
         const t = c.currentTime;
@@ -113,7 +115,13 @@ export class AttackAudio {
    *  tremolo / drive. `cut` may be a pair [start, end] for a filter sweep. */
   _layer(v, { noise = false, freq = 70, to = freq, duration = 0.8, attack = 0.01, gain = 0.15, when = 0,
     filter = 'lowpass', cutoff = 1800, end = cutoff, q = 0.7, wave = 'sine', tremolo = 0, drive = 0, detune = 0, rate = 1 } = {}) {
-    const c = this.ctx, t = c.currentTime + Math.max(0, when);
+    const c = this.ctx;
+    // hard cap inside the voice's own lifetime
+    const maxD = v.maxDur ?? 99;
+    when = Math.min(Math.max(0, when), Math.max(0, maxD - 0.05));
+    duration = Math.max(0.02, Math.min(duration, maxD - when));
+    attack = Math.min(attack, Math.max(0.004, duration * 0.6));
+    const t = c.currentTime + when;
     const s = noise ? c.createBufferSource() : c.createOscillator();
     if (noise) { s.buffer = this.noise; s.loop = true; s.playbackRate.value = rate * (0.75 + Math.random() * 0.5); }
     else {
@@ -130,6 +138,8 @@ export class AttackAudio {
     g.gain.exponentialRampToValueAtTime(peak, t + Math.max(0.004, attack));
     g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(attack + 0.02, duration));
 
+    // source -> filter -> gain -> [drive] -> modulation -> voice input
+    s.connect(f); f.connect(g);
     const modulation = c.createGain(); modulation.gain.value = tremolo ? 0.8 : 1;
     modulation.connect(v.input);
     if (drive > 0) {
@@ -163,6 +173,17 @@ export class AttackAudio {
     }
   }
 
+  /** Long rumbling tail for astras 8-= (brahma, rudra, anjalika, pashupata,
+   *  brahmashira): keeps the voice audible for the 5-6 s of its animation.
+   *  The voice lifetime cuts everything at 6 s. */
+  _tail(v, L, { p = 1, sub = 50, when = 1.6, dur = 4.3, w = 1 } = {}) {
+    L({ noise: true, when, duration: dur, attack: 0.9, gain: 0.26 * p * w, filter: 'lowpass', cutoff: 340, end: 46, tremolo: 2.1 });
+    L({ freq: Math.max(44, sub * 1.5), to: 23, when: Math.max(0.1, when - 0.2), duration: dur + 0.3, attack: 0.7, gain: 0.24 * p * w, cutoff: 260, end: 38, drive: 1.3 });
+    L({ noise: true, when: when + 0.9, duration: Math.max(0.8, dur - 0.9), attack: 0.7, gain: 0.15 * p * w, filter: 'bandpass', cutoff: 760, end: 190, q: 2.2, tremolo: 0.6 });
+    L({ noise: true, when: when + 1.8, duration: Math.max(0.6, dur - 1.7), attack: 0.6, gain: 0.12 * p * w, filter: 'lowpass', cutoff: 220, end: 60, tremolo: 1.4 });
+    this._bell(v, { base: Math.max(230, sub * 7), dur: Math.min(3.2, dur), when, gain: 0.05 * p * w, partials: [1, 1.37, 2.03] });
+  }
+
   /** Staggered fast noise pops — burning embers, snapping wood, debris. */
   _crackle(v, { count = 9, span = 0.9, start = 0.05, min = 1400, max = 4200, gain = 0.06, q = 3 } = {}) {
     for (let i = 0; i < count; i++) {
@@ -184,14 +205,24 @@ export class AttackAudio {
     const d = ASTRA[astra] || ASTRA.agni;
     // d.gain is the astra's overall weight; sky events fire far away from the
     // listener, so the panner would otherwise swallow them.
-    const p = clamp(power, 0.15, 1.6) * (d.gain ?? 1) * ((type === 'vacuum' || type === 'voidBurst') ? 2.0 : 1);
+    const p = clamp(power, 0.15, 1.6) * (d.gain ?? 1)
+      * ((type === 'vacuum' || type === 'voidBurst') ? 1.5 : type === 'cast' ? 1.6 : type === 'cyclone' ? 1.3 : 1);
     const pitch = rand(0.96, 1.05); // small per-cast variation so repeats never machine-gun
     const sub = d.sub * pitch, body = d.body * pitch;
-    const decay = (type === 'vortex' || type === 'vacuum') ? clamp(duration, 0.4, 6)
-      : type === 'voidBurst' ? clamp(duration, 1, 6)
-      : (type === 'flight' || type === 'charge' || type === 'draw') ? 5 : d.long * (0.55 + 0.45 * p);
-    const life = type === 'impact' ? decay : decay + 0.4;
-    const v = this._voice(position, life + 0.6);
+    // Duration budgets: Astras 1-7 (agni..indra) never sound longer than 3 s.
+    // Astras 8-= (brahma, rudra, anjalika, pashupata, brahmashira) ring for the
+    // 5-6 s their animations last.
+    const LONG = astra === 'brahma' || astra === 'rudra' || astra === 'anjalika' || astra === 'pashupata' || astra === 'brahmashira';
+    const maxLife = LONG ? 6.0 : 3.0;
+    let decay;
+    if (type === 'vortex' || type === 'vacuum') decay = clamp(duration, 0.4, maxLife - 0.6);
+    else if (type === 'voidBurst') decay = clamp(LONG ? Math.max(duration, 5.2) : duration, 1, maxLife - 0.6);
+    else if (type === 'flight' || type === 'charge' || type === 'draw') decay = LONG ? 5.0 : Math.min(2.25, d.long * 0.9);
+    else decay = d.long * (0.55 + 0.45 * p);
+    if (LONG) decay = clamp(Math.max(decay, 5.2), 5.2, maxLife - 0.6);
+    else decay = clamp(decay, 0.4, maxLife - 0.6);
+    const life = Math.min(maxLife - 0.45, decay + 0.4);
+    const v = this._voice(position, Math.min(maxLife, life + 0.5));
     if (!v) return null;
     const L = (x) => this._layer(v, x);
 
@@ -234,7 +265,9 @@ export class AttackAudio {
       if (abyss) {
         // five rifts: a chorus of groans ahead of the detonation
         for (let i = 0; i < 5; i++) L({ freq: rand(105, 165), to: rand(62, 88), when: rand(0.1, dur * 0.65), duration: rand(0.9, 1.7), attack: 0.18, gain: 0.15 * w, wave: 'triangle', cutoff: 700, end: 180, drive: 2.2, detune: rand(-20, 20) });
+        for (let i = 0; i < 4; i++) L({ freq: rand(120, 190), to: rand(58, 84), when: rand(2.0, 3.6), duration: rand(1.1, 1.9), attack: 0.3, gain: 0.13 * w, wave: 'triangle', cutoff: 620, end: 170, drive: 2.0, detune: rand(-22, 22) });
       }
+      this._tail(v, L, { p: p * 0.75, sub, when: 1.7, dur: 4.2 });
       return v;
     }
 
@@ -257,8 +290,9 @@ export class AttackAudio {
       // 3) torn-metal gongs and descending glassy partials
       this._bell(v, { base: Math.max(280, sub * 9), dur: dur * 0.85, gain: 0.12 * w, partials: [1, 1.5, 2.01, 2.66, 3.42], when: 0.03, spread: 1.009 });
       for (let i = 0; i < 7; i++) L({ freq: rand(4200, 8600), to: rand(220, 520), when: 0.02 + i * 0.055, duration: rand(0.7, 1.7), gain: 0.055 * w, wave: 'sine', cutoff: 8000, end: 700 });
-      // 4) debris crackle
+      // 4) debris crackle + long collapsing tail
       this._crackle(v, { count: 16, span: dur * 0.6, start: 0.35, gain: 0.07 * w, min: 900, max: 4200 });
+      this._tail(v, L, { p: p * 0.9, sub, when: 1.6, dur: 4.3 });
       return v;
     }
 
@@ -279,9 +313,13 @@ export class AttackAudio {
 
     if (type === 'flight') {
       // Doppler pass: bright air rushing past, with an astra-tinted whistle.
-      L({ noise: true, duration: life, attack: 0.05, gain: 0.24 * p, filter: 'bandpass', cutoff: Math.min(6000, d.air), end: 700, q: 3.2 });
+      L({ noise: true, duration: life, attack: 0.05, gain: 0.24 * p, filter: 'bandpass', cutoff: Math.min(6000, d.air), end: 800, q: 3.2 });
+      L({ noise: true, when: life * 0.3, duration: life * 0.7, attack: 0.4, gain: 0.19 * p, filter: 'bandpass', cutoff: 1700, end: 900, q: 2.6, tremolo: 2.2 });
       L({ freq: 1500 * pitch, to: 380, duration: life, gain: 0.07 * p, cutoff: 2800, end: 700 });
-      if (astra === 'anjalika') L({ freq: 2600, to: 1100, duration: Math.min(0.9, life), gain: 0.12 * p, wave: 'sawtooth', cutoff: 5600, end: 1400, drive: 1.4 });
+      if (astra === 'anjalika') {
+        L({ freq: 2600, to: 1100, duration: Math.min(0.9, life), gain: 0.12 * p, wave: 'sawtooth', cutoff: 5600, end: 1400, drive: 1.4 });
+        L({ noise: true, when: life * 0.45, duration: life * 0.55, attack: 0.5, gain: 0.12 * p, filter: 'highpass', cutoff: 1800, end: 3600, tremolo: 9 });
+      }
       return v;
     }
 
@@ -328,6 +366,7 @@ export class AttackAudio {
       L({ noise: true, when: lag + 0.03, duration: 1.8 + p, attack: 0.07, gain: 0.32 * p, filter: 'lowpass', cutoff: 420, end: 50, tremolo: 3.6 });
       L({ noise: true, when: lag + 0.22, duration: 1.6, attack: 0.14, gain: 0.2 * p, filter: 'lowpass', cutoff: 200, end: 42 });
       L({ freq: sub * 1.6, to: sub * 0.45, when: lag, duration: 1.5, attack: 0.004, gain: 0.2 * p, cutoff: 260, end: 50 });
+      if (LONG) this._tail(v, L, { p: p * 0.75, sub, when: 1.5, dur: 4.4 });
       return v;
     }
 
@@ -456,6 +495,8 @@ export class AttackAudio {
     if (type === 'impact') {
       for (let i = 0; i < 4; i++) L({ noise: true, when: 0.1 + i * 0.085, duration: 0.05, gain: 0.07 * p / (i + 1), filter: 'bandpass', cutoff: 2200 - i * 320, end: 700, q: 2.4 });
     }
+    // Astras 8-= keep rumbling through their 5-6 s animation
+    if (LONG && type === 'impact') this._tail(v, L, { p: p * 0.85, sub, when: 1.6, dur: 4.3 });
     return v;
   }
 

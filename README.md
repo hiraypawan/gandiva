@@ -85,8 +85,11 @@ so nothing can drone on. Ground fires burn out in about 8 s and wet ground dries
 (drone and drum/melody sequencer are disabled); only astra, impact, movement and UI SFX play.
 Every astra has both a cast and an impact voice; the two void astras tear the sky open with a
 loud vacuum voice (mid moan, reversed inhale, howl, gongs, eerie whistles, heartbeat, sub) and
-detonate with a tearing shockwave burst. Audio also adds water surge/splash, cyclone howl,
-meteor whistle, delayed thunder and blade cuts.
+detonate with a tearing shockwave burst. Sound budgets are enforced in the voice layer:
+astras `1`–`7` never sound longer than **3 s**, astras `8`–`=` (Brahmastra, Rudrastra,
+Anjalika, Pashupatastra, Brahmashira) ring for **5–6 s** with a long rumble tail to match
+their animation, and field ambience loops are capped at 3 s. Audio also adds water
+surge/splash, cyclone howl, meteor whistle, delayed thunder and blade cuts.
 
 **Recovery**: every astra has a short recovery after it is cast (0.7 s for thunder up to 8 s for
 Brahmashira; holding costs 1.5×). The slot fills dark while it recovers — the next press is

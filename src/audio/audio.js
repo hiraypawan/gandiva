@@ -17,6 +17,7 @@ export class AudioEngine {
     this._drone = null;
     this._amb = {};
     this._ambWant = {};
+    this._ambState = {};
     this.enabled = true;
     this.volume = 0.8; this.muted = false;
     try { const v = Number(localStorage.getItem('astra_vol')); if (localStorage.getItem('astra_vol') !== null && Number.isFinite(v)) this.volume = Math.max(0, Math.min(1, v)); this.muted = localStorage.getItem('astra_muted') === 'true'; } catch {}
@@ -136,12 +137,22 @@ export class AudioEngine {
     if (!this.ctx || this.ctx.state !== 'running' || !this.attacks) return;
     const v = this._amb[name] || (this._amb[name] = this._makeAmb(name));
     const t = this.now;
-    const lv = Math.max(0, Math.min(1, level));
+    const nowMs = performance.now();
+    let lv = Math.max(0, Math.min(1, level));
+    // hard 3 s cap: no field loop may drone longer than that (it rests 2 s before restarting)
+    const st = this._ambState[name] || (this._ambState[name] = { start: 0, coolUntil: 0 });
+    if (lv > 0.02) {
+      if (nowMs < st.coolUntil) lv = 0;
+      else {
+        if (!st.start) st.start = nowMs;
+        if (nowMs - st.start > 2800) { lv = 0; st.start = 0; st.coolUntil = nowMs + 2000; }
+      }
+    } else { st.start = 0; }
     const target = lv * (name === 'fire' ? 0.26 : name === 'water' ? 0.2 : 0.28);
     v.g.gain.setTargetAtTime(target, t, lv > 0.02 ? 0.25 : 0.12);
     v.lg.gain.setTargetAtTime(target * 0.35, t, lv > 0.02 ? 0.25 : 0.12);
     if (name === 'wind') v.f.frequency.setTargetAtTime(340 + 340 * lv, t, 0.4);
-    if (lv > 0.02) this._ambWant[name] = { lv, t: performance.now() };
+    if (lv > 0.02) this._ambWant[name] = { lv, t: nowMs };
     else { this._ambWant[name] = { lv: 0, t: -1e9 }; v.g.gain.setTargetAtTime(0.0001, t, 0.1); v.lg.gain.setTargetAtTime(0.0001, t, 0.1); }
   }
 
