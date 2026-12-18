@@ -639,8 +639,8 @@ export class Renderer {
   }
 
   _onResize() {
-    this.width = Math.max(1, window.innerWidth);
-    this.height = Math.max(1, window.innerHeight);
+    this.width = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
+    this.height = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this._applySize();

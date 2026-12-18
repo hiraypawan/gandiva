@@ -57,7 +57,7 @@ export class BlackHoles {
    * Open a rift. opts: { scale, life (hover time before burst), color,
    * onBurst(hole) }. The rift auto-bursts when life reaches 0 unless keepOpen.
    */
-  open(pos, { scale = 1, life = 1.1, color = 0xffb060, onBurst = null, keepOpen = false } = {}) {
+  open(pos, { scale = 1, life = 1.1, color = 0xffb060, onBurst = null, keepOpen = false, astraId = 'brahma' } = {}) {
     if (this.holes.length >= 8) this.burst(this.holes[0]);
     const g = new THREE.Group();
     const mats = [];
@@ -99,6 +99,7 @@ export class BlackHoles {
       color: new THREE.Color(color),
       onBurst, keepOpen, burst: false, seed: Math.random() * 10, eaten: 0,
     };
+    h.sound = this.audio?.attack({ type: 'vortex', astra: astraId, position: h.pos, duration: Math.min(5, life + 0.2), power: 0.65 });
     this.holes.push(h);
     return h;
   }
@@ -106,6 +107,8 @@ export class BlackHoles {
   /** Burst one rift in place: big blast FX, then collapse. */
   burst(h) {
     if (!h || h.burst) return;
+    h.sound?.stop();
+    this.audio?.attack({ type: 'impact', astra: 'brahma', position: h.pos, power: 1.2 });
     h.burst = true;
     h.burstT = 0;
     const p = h.pos;
@@ -120,8 +123,6 @@ export class BlackHoles {
       fx.shake(1.1 * Math.min(1.6, h.scale));
       fx.slowMoPulse(0.4, 0.32);
     }
-    this.audio?.sfx?.('thunder');
-    this.audio?.sfx?.('bigThunder', { gain: 0.85 });
     try { h.onBurst?.(h); } catch { /* listener error must not break FX */ }
   }
 
@@ -132,6 +133,7 @@ export class BlackHoles {
     for (let i = this.holes.length - 1; i >= 0; i--) {
       const h = this.holes[i];
       h.t += dt;
+      h.sound?.move(h.pos);
       let s, fade = 1;
       if (!h.burst) {
         // grow in with a violent wobble, hover, then auto burst
@@ -158,7 +160,7 @@ export class BlackHoles {
           const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * pr * 0.85;
           const green = Math.random() < 0.45;
           _pv.set(h.pos.x + Math.cos(a) * rr, 0.35 + Math.random() * 0.9, h.pos.z + Math.sin(a) * rr);
-          this.fx?.dustBurst?.(_pv, {
+          if (this.env?.isFreshGround?.(_pv.x, _pv.z)) this.fx?.dustBurst?.(_pv, {
             count: 1, color: green ? (Math.random() < 0.5 ? 0x4e9a34 : 0x77b24a) : 0x8a7a5c,
             speed: 1.1, size: green ? 0.55 : 0.95, life: 1.5, up: 4.6, gravity: -3.4, spread: 0.7,
           });
@@ -245,6 +247,7 @@ export class BlackHoles {
 
   clear() {
     for (const h of this.holes) {
+      h.sound?.stop();
       this.scene.remove(h.g);
       for (const m of h.mats) m.dispose();
     }

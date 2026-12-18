@@ -12,6 +12,7 @@ import { Arena, ARENA_STATE } from './arena/arena.js';
 import { TitleVFX } from './arena/titlevfx.js';
 import { Destruction } from './world/destruction.js';
 import { NatureFX } from './fx/nature.js';
+import { installNavigation } from './ui/navigation.js';
 
 const canvas = document.createElement('canvas');
 canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none';
@@ -27,7 +28,8 @@ const input = new Input(canvas);
 const audio = new AudioEngine();
 // iOS/Android audio needs the context created/resumed inside a real user
 // gesture (touch, click or key). Do it on the very first interaction.
-const unlockAudio = () => { try { audio.init(); audio.resume(); } catch { /* ignore */ } };
+let exited = false;
+const unlockAudio = () => { if (exited || arena?.state === ARENA_STATE.TITLE) return; try { audio.init(); audio.resume(); } catch { /* ignore */ } };
 window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
 window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
 window.addEventListener('keydown', unlockAudio, { capture: true });
@@ -99,7 +101,7 @@ document.addEventListener('pointerlockchange', () => {
 // Pointer lock needs a real user gesture. Request it inside the key event so
 // Enter-to-start and Esc-to-resume work without an extra click.
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Enter' && arena.state === ARENA_STATE.TITLE) input.requestLock();
+  if (e.code === 'Enter' && arena.state === ARENA_STATE.TITLE && screens.state === 'title' && !e.target?.closest?.('input,textarea,button')) input.requestLock();
   if (e.code === 'Escape' && arena.state === ARENA_STATE.PAUSE) input.requestLock();
 });
 
@@ -114,7 +116,8 @@ function updateRotHint() {
   rotHint.style.display = show ? 'block' : 'none';
 }
 window.addEventListener('resize', updateRotHint);
-window.addEventListener('orientationchange', () => setTimeout(updateRotHint, 250));
+let rotationTimer;
+window.addEventListener('orientationchange', () => { clearTimeout(rotationTimer); if (!exited) rotationTimer = setTimeout(updateRotHint, 250); });
 
 document.addEventListener('visibilitychange', () => {
   updateRotHint();
@@ -194,6 +197,7 @@ function updateStats(rawDt) {
 
 // ------------------------------------------------------------------ loop
 const timer = new THREE.Timer();
+let raf = 0;
 let acc = 0;
 let gameTime = 0;
 let warmed = false;
@@ -202,15 +206,19 @@ let warmFrames = 0;
 const FIXED = 1 / 60;
 
 function frame(now) {
-  requestAnimationFrame(frame);
+  if (exited) return;
+  raf = requestAnimationFrame(frame);
   timer.update(now);
+  navigation.update();
+  if (document.hidden) { acc = 0; input.reset(); return; }
   // Timer can report a negative first delta (rAF timestamp predates the timer
   // start). Clamp both ends so shake/slow-mo and the fixed step never go wild.
   const rawDt = Math.max(0, Math.min(0.05, timer.getDelta()));
   const fighting = arena.state === ARENA_STATE.FIGHT;
+  let consumedInput = !fighting;
 
   // Hit-stop freezes the fight for a few frames while screen shake/flash run on.
-  const ts = fighting ? (fx.hitStop > 0 ? 0 : fx.timeScale) : 1;
+  const ts = arena.state === ARENA_STATE.PAUSE ? 0 : fighting && !arena.online ? (fx.hitStop > 0 ? 0 : fx.timeScale) : 1;
   // Scaled simulation dt + accumulated game time: particles, shaders, wind,
   // grass and destruction all slow together in slow-motion.
   const simDt = rawDt * ts;
@@ -222,8 +230,8 @@ function frame(now) {
     // once per frame even when several fixed sub-steps run.
     let firstStep = true;
     while (acc >= FIXED) {
-      arena.update(FIXED * ts, FIXED, firstStep ? input : input.repeatView());
-      firstStep = false;
+      arena.update(FIXED, FIXED, firstStep ? input : input.repeatView());
+      firstStep = false; consumedInput = true;
       acc -= FIXED;
       if (arena.state !== ARENA_STATE.FIGHT) break;
     }
@@ -242,11 +250,12 @@ function frame(now) {
   fx.update(rawDt, simDt, gameTime);
   nature.update(simDt, gameTime);
   destruction.update(simDt);
-  env.update(gameTime, rawDt, gfx.camera);
+  env.update(gameTime, simDt, gfx.camera);
+  audio.updateListener(gfx.camera);
   elephants.update(gameTime);
   if (titleVfx.group.visible) titleVfx.update(rawDt, gameTime);
   hud.setLockHint(arena.state === ARENA_STATE.FIGHT && !input.locked && !input.touchMode);
-  input.endFrame();
+  if (consumedInput) input.endFrame();
   gfx.render(scene, gfx.camera, gameTime, rawDt);
   updateStats(rawDt);
   if ((++_inv.frame % 20) === 0) checkInvariants();
@@ -275,4 +284,28 @@ function frame(now) {
     warmGroup = null;
   }
 }
+function exitGame() {
+  if (exited) return;
+  exited = true; cancelAnimationFrame(raf); clearTimeout(rotationTimer);
+  arena.toTitle(); arena.state = 'exit';
+  clearTimeout(screens._hideTimer); clearTimeout(hud.toastTimer); hud.dispose?.();
+  navigation.dispose(); input.reset(); input.dispose(); audio.dispose();
+  window.removeEventListener('touchstart', unlockAudio, true);
+  window.removeEventListener('pointerdown', unlockAudio, true);
+  window.removeEventListener('keydown', unlockAudio, true);
+  const geometries = new Set(), materials = new Set(), textures = new Set();
+  scene.traverse(o => {
+    if (o.geometry) geometries.add(o.geometry);
+    for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+      materials.add(m); for (const v of Object.values(m)) if (v?.isTexture) textures.add(v);
+    }
+  });
+  for (const g of geometries) g.dispose(); for (const m of materials) m.dispose(); for (const x of textures) x.dispose();
+  gfx.dispose(); scene.clear(); timer.dispose?.(); canvas.remove();
+  rotHint.remove(); statsEl.remove(); glLost.remove();
+  screens.state = 'exit';
+  const screen = screens._screen('<section><h1 style="font-size:40px">FIELD AT REST</h1><p>The game, audio and online connection have stopped. This tab can now be closed.</p><button id="play-again">PLAY AGAIN</button></section>');
+  screen.querySelector('#play-again').onclick = () => location.reload();
+}
+const navigation = installNavigation({ arena, screens, input, audio, exit: exitGame });
 frame();

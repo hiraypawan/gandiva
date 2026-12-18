@@ -464,11 +464,15 @@ export class HUD {
   /** "Click to capture mouse" hint when pointer lock is missing during a fight. */
   setLockHint(v) { this.lockHint.classList.toggle('show', !!v); }
 
+  dispose() { clearTimeout(this.toastTimer); for (const t of this._fireTimers || []) clearTimeout(t); this.root.remove(); }
+
   fireSlot(i) {
     const s = this.slots[i];
     if (!s) return;
     s.el.classList.add('fire');
-    setTimeout(() => s.el.classList.remove('fire'), 220);
+    this._fireTimers ||= new Set();
+    const timer = setTimeout(() => { s.el.classList.remove('fire'); this._fireTimers.delete(timer); }, 220);
+    this._fireTimers.add(timer);
   }
 
   toast(big, sub = '', ms = 1800) {
@@ -501,13 +505,14 @@ export class Screens {
   }
 
   _screen(html, extraClass = '') {
+    clearTimeout(this._hideTimer);
     this.container.innerHTML = `<div class="screen ${extraClass}">${html}</div>`;
     return this.container.querySelector('.screen');
   }
 
   hide() {
     const s = this.container.querySelector('.screen');
-    if (s) { s.classList.add('hidden'); setTimeout(() => s.remove(), 650); }
+    if (s) { s.classList.add('hidden'); this._hideTimer = setTimeout(() => s.remove(), 650); }
     this.state = 'none';
   }
 
@@ -538,6 +543,8 @@ export class Screens {
         </div>
         <div class="menuline">
           <button id="btn-play">ENTER THE FIELD</button>
+          <button id="btn-online" class="alt">PLAY ONLINE</button>
+          <button id="btn-exit" class="alt">EXIT GAME</button>
           <button id="btn-how" class="alt">HOW TO FIGHT</button>
           <button id="btn-settings" class="alt">SETTINGS</button>
         </div>
@@ -553,6 +560,8 @@ export class Screens {
       el.ondblclick = () => { this.setMode(el.dataset.mode); this.onStart?.(el.dataset.mode); };
     });
     s.querySelector('#btn-play').onclick = () => this.onStart?.(this.mode);
+    s.querySelector('#btn-online').onclick = () => this.onOnline?.();
+    s.querySelector('#btn-exit').onclick = () => this.onExit?.();
     s.querySelector('#btn-how').onclick = () => this.renderHowTo();
     s.querySelector('#btn-settings').onclick = () => this.renderSettings();
     this.setMode(this.mode);
@@ -663,7 +672,8 @@ export class Screens {
         <div class="menuline">
           <button id="btn-resume">RETURN TO THE FIELD</button>
           <button id="btn-restart">BEGIN AGAIN</button>
-          <button id="btn-field" class="alt">CHANGE FIELD</button>
+          <button id="btn-field" class="alt">BACK TO MAIN MENU</button>
+          <button id="btn-exit" class="alt">EXIT GAME</button>
         </div>
         <p class="hintline">ESC TO RESUME</p>
       </div>
@@ -671,6 +681,7 @@ export class Screens {
     s.querySelector('#btn-resume').onclick = () => this.onResume?.();
     s.querySelector('#btn-restart').onclick = () => this.onRestart?.();
     s.querySelector('#btn-field').onclick = () => this.onMenu?.();
+    s.querySelector('#btn-exit').onclick = () => this.onExit?.();
   }
 
   renderVictory(stats, mode = '') {

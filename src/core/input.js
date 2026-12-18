@@ -53,19 +53,20 @@ export class Input {
     this.touchMode = false;
 
     this._onKeyDown = (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || e.target?.closest?.('input,textarea,select,button,[contenteditable="true"]')) return;
       if (!this.down.has(e.code)) {
         this.pressed.add(e.code);
         this.buffered.set(e.code, performance.now());
       }
       this.down.add(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     };
     this._onKeyUp = (e) => {
       this.down.delete(e.code);
       this.released.add(e.code);
     };
     this._onMouseDown = (e) => {
+      if (!this.enabled || e.target !== this.canvas || e.sourceCapabilities?.firesTouchEvents) return;
       if (e.button === 0) { this.mouse.left = true; this.mousePressed.left = true; }
       if (e.button === 2) { this.mouse.right = true; this.mousePressed.right = true; }
     };
@@ -85,7 +86,7 @@ export class Input {
       window.dispatchEvent(new CustomEvent('pointerlock', { detail: this.locked }));
     };
     this._onContext = (e) => e.preventDefault();
-    this._onBlur = () => { this.down.clear(); this.mouse.left = false; this.mouse.right = false; };
+    this._onBlur = () => this.reset();
 
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
@@ -112,7 +113,7 @@ export class Input {
     if (!this._repeatView) {
       const self = this;
       this._repeatView = {
-        mouse: self.mouse,
+        mouse: { get left() { return self.mouse.left; }, get right() { return self.mouse.right; }, dx: 0, dy: 0 },
         mousePressed: { left: false, right: false },
         touchMode: self.touchMode,
         isDown: (c) => self.isDown(c),
@@ -136,6 +137,11 @@ export class Input {
     this.wheel = 0;
     this.mouse.dx = 0;
     this.mouse.dy = 0;
+  }
+
+  reset() {
+    this.down.clear(); this.mouse.left = this.mouse.right = false; this.clearEdges();
+    this._resetTouches?.();
   }
 
   requestLock() {
@@ -212,12 +218,12 @@ export class Input {
     root.innerHTML = `
       <div class="t-stick" data-stick><div class="t-knob" data-knob></div></div>
       <div class="t-pad">
-        <div class="t-btn" data-btn="power">POWER</div>
-        <div class="t-btn" data-btn="focus">FOCUS</div>
-        <div class="t-btn" data-btn="parry">PARRY</div>
-        <div class="t-btn wide" data-btn="strike">STRIKE</div>
-        <div class="t-btn" data-btn="dodge">DODGE</div>
-        <div class="t-btn" data-btn="jump">JUMP</div>
+        <button type="button" class="t-btn" data-btn="power">POWER</button>
+        <button type="button" class="t-btn" data-btn="focus">FOCUS</button>
+        <button type="button" class="t-btn" data-btn="parry">PARRY</button>
+        <button type="button" class="t-btn wide" data-btn="strike">STRIKE</button>
+        <button type="button" class="t-btn" data-btn="dodge">DODGE</button>
+        <button type="button" class="t-btn" data-btn="jump">JUMP</button>
       </div>`;
     document.body.appendChild(root);
     this.touchRoot = root;
@@ -240,6 +246,7 @@ export class Input {
     };
     stick.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      if (stickId !== null) return;
       const t = e.changedTouches[0]; stickId = t.identifier; stickMove(t);
     }, { passive: false });
     stick.addEventListener('touchmove', (e) => {
@@ -254,6 +261,7 @@ export class Input {
 
     // drag-look anywhere on the canvas (preventDefault stops iOS bounce/zoom)
     let lookId = null, lx = 0, ly = 0;
+    this._resetTouches = () => { stickEnd(); lookId = null; root.querySelectorAll('[data-btn]').forEach(el => { el.classList.remove('down'); el._touchId = null; }); };
     this.canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
       if (lookId === null && e.changedTouches.length) {
@@ -280,6 +288,8 @@ export class Input {
       const name = el.dataset.btn;
       const down = (e) => {
         e.preventDefault();
+        if (el._touchId != null) return;
+        el._touchId = e.changedTouches[0]?.identifier;
         el.classList.add('down');
         if (name === 'strike') { this.mouse.left = true; this.mousePressed.left = true; }
         else if (name === 'focus') { this.mouse.right = true; this.mousePressed.right = true; }
@@ -293,6 +303,8 @@ export class Input {
       };
       const up = (e) => {
         e.preventDefault();
+        if (!Array.from(e.changedTouches).some(t => t.identifier === el._touchId)) return;
+        el._touchId = null;
         el.classList.remove('down');
         if (name === 'strike') this.mouse.left = false;
         else if (name === 'focus') this.mouse.right = false;
@@ -310,6 +322,6 @@ export class Input {
   setTouchVisible(v) {
     if (!this.touchRoot) return;
     this.touchRoot.style.display = v ? 'block' : 'none';
-    if (!v) { this._applyStick(0, 0); this.mouse.left = false; this.mouse.right = false; }
+    if (!v) this.reset();
   }
 }
