@@ -290,6 +290,7 @@ const SKY_FRAG = /* glsl */`
   uniform float uStorm;
   uniform vec3 uTint;
   uniform float uTintAmt;
+  uniform float uDark;
   varying vec3 vDir;
 
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -366,6 +367,17 @@ const SKY_FRAG = /* glsl */`
     // element-driven atmosphere: overcast storm dimming + coloured divine tint
     col = mix(col, vec3(0.075, 0.08, 0.115) + col * 0.30, uStorm * 0.82);
     col = mix(col, col * uTint + uTint * 0.22, clamp(uTintAmt, 0.0, 1.0));
+    // black-hole night: the WHOLE sky goes to a cold, starless abyss (the star
+    // layer adds the stars and watching eyes on top of this)
+    if (uDark > 0.001) {
+      vec3 nightHor = vec3(0.020, 0.024, 0.058);
+      vec3 nightZen = vec3(0.003, 0.005, 0.020);
+      vec3 night = mix(nightHor, nightZen, smoothstep(-0.06, 0.72, h));
+      float neb = fbm(d.xz * 2.6 + vec2(uTime * 0.004, 0.0)) * 0.6 + fbm(d.zx * 5.4 + vec2(3.1, uTime * 0.003)) * 0.4;
+      night += vec3(0.10, 0.05, 0.24) * smoothstep(0.52, 0.95, neb) * 0.38;
+      night += vec3(0.09, 0.05, 0.20) * pow(sd, 6.0) * 0.30;
+      col = mix(col, night, clamp(uDark, 0.0, 1.0));
+    }
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -818,6 +830,7 @@ export class Environment {
       su.uStorm.value = c.storm;
       su.uTint.value.copy(c.tint);
       su.uTintAmt.value = c.tintAmt;
+      su.uDark.value = c.dark;
     }
     const dim = 1 - c.dark * 0.82 - c.storm * 0.25;
     if (this.sun) this.sun.intensity = b.sun * Math.max(0.08, dim);
@@ -828,6 +841,7 @@ export class Environment {
       this.scene.fog.density = b.fogDensity + c.storm * 0.0022 + c.dark * 0.0016;
     }
     if (this.scene) this.scene.environmentIntensity = 0.62 * Math.max(0.2, 1 - c.dark * 0.7);
+    if (this._ridgeMats) for (const m of this._ridgeMats) m.uniforms.uDark.value = c.dark;
     if (this.grassMat) {
       // wind picks up in a storm
       const wu = this.grassMat.uniforms.uWind ?? this.windUniform;
@@ -847,6 +861,7 @@ export class Environment {
       uniforms: {
         uSunDir: { value: SUN_DIR.clone() }, uTime: this.uTime,
         uStorm: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uTintAmt: { value: 0 },
+        uDark: { value: 0 },
       },
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
@@ -1863,14 +1878,14 @@ export class Environment {
       uniforms: {
         uLow: { value: new THREE.Color(cLow) }, uHigh: { value: new THREE.Color(cHigh) },
         uHaze: { value: haze }, uSunAz: { value: new THREE.Vector2(SUN_DIR.x, SUN_DIR.z).normalize() },
-        uHazeCol: { value: this.fogColor.clone() },
+        uHazeCol: { value: this.fogColor.clone() }, uDark: { value: 0 },
       },
       vertexShader: /* glsl */`
         attribute float aFrac; varying float vFrac; varying vec3 vW;
         void main(){ vFrac = aFrac; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }
       `,
       fragmentShader: /* glsl */`
-        uniform vec3 uLow, uHigh, uHazeCol; uniform float uHaze; uniform vec2 uSunAz;
+        uniform vec3 uLow, uHigh, uHazeCol; uniform float uHaze, uDark; uniform vec2 uSunAz;
         varying float vFrac; varying vec3 vW;
         void main(){
           vec2 dir = normalize(vW.xz);
@@ -1878,11 +1893,14 @@ export class Environment {
           vec3 col = mix(uLow, uHigh, vFrac);
           col += vec3(1.0, 0.60, 0.30) * pow(sunF, 4.0) * vFrac * 0.26;
           col = mix(col, uHazeCol, uHaze * (1.0 - vFrac * 0.30));
+          // black-hole night: mountains become dark cold silhouettes, not a lit horizon
+          col = mix(col, vec3(0.010, 0.014, 0.036) + col * 0.045, clamp(uDark, 0.0, 1.0));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
       side: THREE.DoubleSide,
     });
+    (this._ridgeMats || (this._ridgeMats = [])).push(mat);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
     this.scene.add(mesh);

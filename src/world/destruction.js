@@ -926,7 +926,7 @@ class Destruction {
       b.touched.add(hit.key);
       b.alive = Math.max(0, b.alive - 1);
       const spawnAt = fromGroup ? fromGroup.add(b.group.position) : b.group.position.clone();
-      this._spawnPiece(hit.mesh, b, spawnAt);
+      this._spawnPiece(hit, b, spawnAt);
     } else if (point) {
       // strike without a clean piece: chip the facing face instead of destroying the whole block
       const face = Math.atan2(pointLocal.x - 0, pointLocal.z - 0);

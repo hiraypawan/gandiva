@@ -71,16 +71,19 @@ Every element has its own material language now — no two astras share an effec
 | Gandharvastra (`5`) | Mirrored ghost clones + phantom cast sounds from empty ground. | Clones draw arrows, speed buff, foes fire slower. |
 | Sammohanastra (`6`) | Concentric pacifying rings and drifting motes. | Freezes foes in place for 2 s (they wake early on a heavy blow). |
 | Aindrastra (`7`) | Cloud deck, rain veil, branching bolt, **chain arcs** to nearby foes. | Wet ground widens the chain and adds damage; thunder rolls in after the flash. |
-| Brahmastra (`8`) | A void that pulls foes and debris, implodes, then bursts. | The screen dim is capped so the sky and fight stay visible. |
+| Brahmastra (`8`) | A black sphere event horizon with a camera-facing photon ring, tilted swirling accretion disc and polar jets; the **whole sky** turns to night (sky dome, horizon and mountain ridges), stars open above. | The screen dim is capped so the fight stays readable. |
 | Rudrastra (`9`) | Storm cloud, rain, telegraphed strikes inside the aimed zone. | 3 strikes (7 on hold), each with its own bolt and thunder. |
 | Anjalika (`0`) | A six-winged flaming arrow with a trailing wake. | Single-hit pierce; **executes** a spent foe (×2.5 under 35 % life, ×4 under 15 %). |
 | Pashupatastra (`-`) | A drawn line that a blade wave sweeps along, ash-blue sparks. | Cuts foes, arrows, serpents, buildings and earth — one use per battle. |
-| Brahmashira (`=`) | Five rifts that pull, burst in sequence, then a final detonation; the sky fades back. | Costs life on cast but can never drop you below 5. |
+| Brahmashira (`=`) | Five of the same rifts pulling, bursting in sequence, then a final detonation; the night sky lifts afterwards. | Costs life on cast but can never drop you below 5. |
 
 Field statuses (burning, soaked, bound, still, venom) show on the enemy roster chips; your own
 haste/illusion/cooldown chips sit under the health bars. Looping field ambience follows fire,
-wet ground and wind. Audio adds water surge/splash, cyclone howl, meteor whistle, delayed
-thunder and blade cuts; music ducks under big blasts.
+wet ground and wind, and any loop that stops being refreshed fades itself out within ~0.8 s
+so nothing can drone on. Every astra has both a cast and an impact voice; the two void astras
+open with a vacuum drone (infrasonic sub, reversed inhale, dissonant gongs, whispers, slow
+heartbeat) and detonate with a sub-collapse burst. Audio also adds water surge/splash, cyclone
+howl, meteor whistle, delayed thunder and blade cuts; music ducks under big blasts.
 
 **Recovery**: every astra has a short recovery after it is cast (0.7 s for thunder up to 8 s for
 Brahmashira; holding costs 1.5×). The slot fills dark while it recovers — the next press is

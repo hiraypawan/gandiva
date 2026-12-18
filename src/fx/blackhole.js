@@ -26,6 +26,26 @@ const JET_FRAG = /* glsl */`
   }
 `;
 
+const DISC_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+const DISC_FRAG = /* glsl */`
+  uniform float uTime, uAlpha; uniform vec3 uColorA, uColorB;
+  varying vec2 vUv;
+  void main(){
+    vec2 p = vUv - 0.5;
+    float r = length(p) * 2.0;
+    float ang = atan(p.y, p.x);
+    float band = smoothstep(0.40, 0.52, r) * (1.0 - smoothstep(0.84, 1.0, r));
+    float swirl = 0.62 + 0.38 * sin(ang * 4.0 + r * 11.0 - uTime * 5.2);
+    float hot = 1.0 - smoothstep(0.50, 0.95, r);
+    vec3 col = mix(uColorA, uColorB, clamp(hot * 0.85 + 0.18 * sin(ang * 7.0 - uTime * 3.1), 0.0, 1.0));
+    float a = band * swirl * uAlpha;
+    gl_FragColor = vec4(col * (0.85 + a), a * 1.15);
+  }
+`;
+
 const _pv = new THREE.Vector3(); // scratch for streaming particles
 
 export class BlackHoles {
@@ -40,13 +60,24 @@ export class BlackHoles {
     this._storm = 0;
 
     // shared geometries / materials (no per-cast allocation)
-    this._coreGeo = new THREE.SphereGeometry(0.8, 16, 12);
+    // event horizon: a true sphere (perfectly black, opaque)
+    this._coreGeo = new THREE.SphereGeometry(1, 26, 18);
     this._coreMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
-    // accretion disc: a thin glowing ring that tips toward the camera and spins
-    this._discGeo = new THREE.RingGeometry(0.95, 1.75, 48, 1);
-    this._discMat = new THREE.MeshBasicMaterial({
-      color: 0xffb060, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending,
+    // photon ring: razor-thin bright ring that always faces the camera
+    this._ringGeo = new THREE.RingGeometry(0.60, 0.70, 52, 1);
+    this._ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending,
       depthWrite: false, side: THREE.DoubleSide,
+    });
+    // accretion disc: swirling glowing matter around the horizon
+    this._discGeo = new THREE.RingGeometry(1.0, 2.2, 64, 1);
+    this._discTemplate = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uAlpha: { value: 1 },
+        uColorA: { value: new THREE.Color(0xffb060) }, uColorB: { value: new THREE.Color(0xfff2e0) },
+      },
+      vertexShader: DISC_VERT, fragmentShader: DISC_FRAG,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     });
     this._jetGeo = new THREE.CylinderGeometry(0.03, 0.28, 5.6, 10, 1, true);
     this._jetGeo.translate(0, 2.8, 0); // grows upward from the rift, flipped for the twin
@@ -70,16 +101,23 @@ export class BlackHoles {
     const mats = [];
     const addMat = (m) => { mats.push(m); return m; };
 
-    // event horizon: a tall narrow dark tear (no disc, no ring)
+    // event horizon: a perfect black sphere that swallows everything behind it
     const core = new THREE.Mesh(this._coreGeo, this._coreMat);
-    core.scale.set(0.6, 1.9, 0.6);
+    core.scale.setScalar(0.62);
+    core.renderOrder = 3;
     g.add(core);
-    // soft charcoal shroud that swallows the sky immediately around the tear
-    const shroudMat = addMat(new THREE.MeshBasicMaterial({ color: 0x04020a, transparent: true, opacity: 0.82, depthWrite: false }));
+    // tight dark halo: just enough to kill the bright rim right behind the horizon
+    const shroudMat = addMat(new THREE.MeshBasicMaterial({ color: 0x04020a, transparent: true, opacity: 0.5, depthWrite: false }));
     const shroud = new THREE.Mesh(this._coreGeo, shroudMat);
-    shroud.scale.set(1.05, 2.6, 1.05);
+    shroud.scale.setScalar(0.86);
     shroud.renderOrder = 2;
     g.add(shroud);
+    // photon ring: thin bright ring of orbiting light, billboarded to the camera
+    const ringMat = addMat(this._ringMat.clone());
+    ringMat.color.set(color).lerp(new THREE.Color(0xffffff), 0.55);
+    const ring = new THREE.Mesh(this._ringGeo, ringMat);
+    ring.renderOrder = 4;
+    g.add(ring);
 
     // twin polar jets
     const jetUpMat = addMat(this._jetTemplate.clone());
@@ -94,14 +132,14 @@ export class BlackHoles {
     jetDn.rotation.z = 0.16;
     g.add(jetDn);
 
-    // accretion disc: tilted glowing ring around the maw
-    const discMat = addMat(this._discMat.clone());
-    discMat.color.set(color);
-    discMat.opacity = 0.48;
+    // accretion disc: tilted swirling ring of glowing matter
+    const discMat = addMat(this._discTemplate.clone());
+    discMat.uniforms.uColorA.value.set(color);
+    discMat.uniforms.uColorB.value.set(0xfff2e0);
     const disc = new THREE.Mesh(this._discGeo, discMat);
-    disc.rotation.x = Math.PI * 0.42;
-    disc.rotation.z = 0.25;
-    disc.renderOrder = 3;
+    disc.rotation.x = Math.PI * 0.44;
+    disc.rotation.z = 0.2;
+    disc.renderOrder = 2;
     g.add(disc);
 
     // light is borrowed from the fixed FX pool (never adds a new light to the scene)
@@ -111,12 +149,18 @@ export class BlackHoles {
     g.scale.setScalar(0.01);
     this.scene.add(g);
     const h = {
-      g, core, shroud, jetUp, jetDn, disc, discMat, mats,
+      g, core, shroud, ring, jetUp, jetDn, disc, mats, astraId,
       pos: pos.clone(), scale, life, maxLife: life, t: 0,
       color: new THREE.Color(color),
       onBurst, keepOpen, burst: false, seed: Math.random() * 10, eaten: 0,
     };
-    h.sound = this.audio?.attack({ type: 'vortex', astra: astraId, position: h.pos, duration: Math.min(5, life + 0.2), power: 0.65 });
+    // the sky is night for as long as any rift is open
+    this.env?.setStars?.(1);
+    // horrifying vacuum voice: infrasonic sub, reversed inhale, groans, whispers
+    h.sound = this.audio?.attack({
+      type: 'vacuum', astra: astraId, position: h.pos,
+      duration: Math.min(6, life + 0.35), power: astraId === 'brahmashira' ? 1.15 : 0.95,
+    });
     this.holes.push(h);
     return h;
   }
@@ -125,7 +169,11 @@ export class BlackHoles {
   burst(h) {
     if (!h || h.burst) return;
     h.sound?.stop();
-    this.audio?.attack({ type: 'impact', astra: 'brahma', position: h.pos, power: 1.2 });
+    this.audio?.attack({
+      type: 'voidBurst', astra: h.astraId || 'brahma', position: h.pos,
+      power: h.astraId === 'brahmashira' ? 1.3 : 1.0,
+      duration: h.astraId === 'brahmashira' ? 3.8 : 2.8,
+    });
     h.burst = true;
     h.burstT = 0;
     const p = h.pos;
@@ -202,18 +250,21 @@ export class BlackHoles {
       if (h.follow) h.pos.lerp(h.follow, Math.min(1, dt * 6));
       h.g.position.copy(h.pos);
       h.g.scale.setScalar(Math.max(0.01, s));
-      // the tear writhes, the shroud breathes and the twin jets pulse
-      h.core.scale.set(
-        0.6 * (1 + 0.06 * Math.sin(time * 17 + h.seed)),
-        1.9 * (1 + 0.05 * Math.sin(time * 11 + h.seed * 2)),
-        0.6 * (1 + 0.06 * Math.cos(time * 15 + h.seed)),
-      );
-      h.shroud.material.opacity = 0.82 * fade;
+      // the horizon breathes, the photon ring flickers, the disc spins
+      h.core.scale.setScalar(0.62 * (1 + 0.018 * Math.sin(time * 17 + h.seed)));
+      h.shroud.scale.setScalar(0.88 * (1 + 0.03 * Math.sin(time * 11 + h.seed)));
+      h.shroud.material.opacity = 0.5 * fade;
+      if (h.ring) {
+        const cam = this.fx?.camera;
+        if (cam) h.ring.quaternion.copy(cam.quaternion);
+        h.ring.scale.setScalar(1 + 0.05 * Math.sin(time * 13 + h.seed));
+        h.ring.material.opacity = (0.5 + 0.25 * Math.sin(time * 17 + h.seed) + 0.15 * Math.sin(time * 31 + h.seed)) * fade;
+      }
       if (h.disc) {
-        h.disc.rotation.z += dt * 1.9;
-        h.disc.rotation.x = Math.PI * 0.42 + 0.12 * Math.sin(h.t * 2.2 + h.seed);
-        h.discMat.opacity = (0.34 + 0.2 * Math.sin(time * 13 + h.seed)) * fade;
-        h.disc.scale.setScalar(1 + 0.06 * Math.sin(time * 7 + h.seed));
+        h.disc.rotation.z += dt * 2.4;
+        h.disc.rotation.x = Math.PI * 0.44 + 0.10 * Math.sin(h.t * 2.2 + h.seed);
+        h.disc.material.uniforms.uTime.value = time;
+        h.disc.material.uniforms.uAlpha.value = fade * (1.0 + 0.15 * Math.sin(time * 7 + h.seed));
       }
       const ja = (0.72 + 0.28 * Math.sin(time * 21 + h.seed)) * fade;
       h.jetUp.material.uniforms.uAlpha.value = ja;
@@ -245,6 +296,7 @@ export class BlackHoles {
         if (this.env) {
           this.env.setVortex?.(0, 16, 0, 1, 0);
           this.env.setSky?.({ dark: 0, storm: 0, tintAmt: 0, tint: 0xbfd6ee });
+          this.env.setStars?.(0);
         }
         this.fx?.renderer?.setVision?.(0, 0);
       }
@@ -279,6 +331,7 @@ export class BlackHoles {
     this._wasOpen = false;
     if (this.env) {
       this.env.setSky({ dark: 0, storm: 0, tintAmt: 0, tint: 0xbfd6ee });
+      this.env.setStars?.(0);
       if (this.env.setVortex) this.env.setVortex(0, 16, 0, 1, 0);
     }
   }

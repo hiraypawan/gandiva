@@ -251,8 +251,13 @@ export class Powers {
     if (this.windVortex) {
       const wv = this.windVortex;
       wv.t -= dt;
-      if (wv.t > 0) this.env?.setVortex?.(wv.x, wv.y, wv.z, wv.r, wv.s);
-      else this.windVortex = null;
+      if (wv.t > 0) {
+        this.env?.setVortex?.(wv.x, wv.y, wv.z, wv.r, wv.s);
+        this.audio?.ambient?.('wind', Math.min(1, 0.3 + wv.s * 0.55));
+      } else {
+        this.windVortex = null;
+        this.audio?.ambient?.('wind', 0);
+      }
     }
 
     // ---- per-astra recovery timers (HUD slot lock)
@@ -687,7 +692,7 @@ export class Powers {
       this.fx?.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 24, color: 0xf0e6d4, speed: 10, size: 0.55, life: 0.9, gravity: -2, up: 0.5 });
       this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 18, color: 0xc4b08c, speed: 7, size: 2.6, life: 1.4, up: 0.3, spread: 1.8 });
       this.audio?.attack({ type: 'cyclone', astra: 'vayu', position: base, power: 0.7 + combo * 0.15 });
-      this.audio?.ambient?.('wind', 0.7);
+      this.audio?.attack({ type: 'impact', astra: 'vayu', position: base, power: 0.85 + combo * 0.15 });
       const cut = this._scatterArrows(gp.x, gp.z, r);
       this.aoe(gp, r, 13 + combo * 4, { knock: 'wind', dir, knockMul: 1.5 + combo * 0.3 });
       this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.2, 0xcfc0a6, 1.2);
@@ -704,7 +709,7 @@ export class Powers {
     this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 12, color: 0x4a4238, speed: 6, size: 2.6, life: 1.8, up: 0.9 });
     this.fx?.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 46, color: 0xf2e8d6, speed: 17, size: 0.55, life: 0.8, gravity: -2, up: 0.4 });
     this.audio?.attack({ type: 'cyclone', astra: 'vayu', position: base, power: 1.2 + q * 0.3 });
-    this.audio?.ambient?.('wind', 0.85);
+    this.audio?.attack({ type: 'impact', astra: 'vayu', position: base, power: 1.3 + q * 0.3 });
     const cut = this._scatterArrows(gp.x, gp.z, r);
     this.nature?.clearSmoke(base, r * 1.25);
     this.aoe(gp, r * 0.9, 22 + q * 10, { knock: 'wind', dir, knockMul: 2.3 + q * 0.6 });
@@ -768,6 +773,7 @@ export class Powers {
     this.fx.sparkBurst({ x: p.pos.x, y: 1.3, z: p.pos.z }, { count: 34, color: 0xc58bff, speed: 8, size: 0.7, life: 0.9, gravity: -1, up: 0.7 });
     this.nature?.steamPuff(new THREE.Vector3(p.pos.x, 0.2, p.pos.z), { radius: 2.4, height: 5, life: 1.1, colors: [0xb88cff, 0xffe6ff] });
     this.fx.grade?.(0xc58bff, 0.28);
+    this.audio?.attack({ type: 'impact', astra: 'gandharva', position: { x: p.pos.x, y: 1.4, z: p.pos.z }, power: 0.8 + (mode === 'hold' ? 0.4 : 0) });
     // false sounds: phantom casts echo from empty ground around the field
     for (let k = 0; k < 3; k++) {
       const a = Math.random() * Math.PI * 2, rr = 4 + Math.random() * 8;
@@ -893,7 +899,6 @@ export class Powers {
     this.env?.setSky?.({ storm: 1, tintAmt: 0.7, tint: 0x3a2a55 });
     this.fx?.groundTelegraph?.(gp, radius, astra.color, life);
     this.fx.grade?.(0xbfa8ff, 0.24);
-    this.audio?.attack({ type: 'vortex', astra: 'brahma', position: sky, power: scale, duration: life });
     this.blackHoles.open(sky, {
       astraId: 'brahma', scale, life, color: 0xffe9b0,
       onBurst: () => {
@@ -966,6 +971,7 @@ export class Powers {
 
   _updateStorm(dt, enemies) {
     const s = this.storm;
+    if (s) this.audio?.ambient?.('wind', 0.55 + 0.25 * Math.min(1, (s.left || 0) / 3));
     if (!s) return;
     this.stormT -= dt;
     this.env?.setSky?.({ storm: 1, tintAmt: 0.62, tint: 0x3a4a72 });
@@ -1383,7 +1389,6 @@ export class Powers {
     this.fx.flash(0x3a1a4a, 0.2);
     this.fx.grade?.(0xc86bff, 0.36);
     this.fx?.groundTelegraph?.(gp, 13.5, astra.color, 2.0);
-    this.audio?.attack({ type: 'vortex', astra: 'brahmashira', position: { x: gp.x, y: 16, z: gp.z }, power: 1.3, duration: 2.4 });
     let left = 5;
     const fadeSky = () => {
       this.env?.setSky?.({ dark: 0.4, storm: 1, tintAmt: 0.5, tint: 0x2a1a2e });

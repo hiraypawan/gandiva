@@ -20,6 +20,7 @@ export class AudioEngine {
     this._musicTimer = null;
     this._drone = null;
     this._amb = {};
+    this._ambWant = {};
     this.enabled = true;
     this.volume = 0.8; this.muted = false;
     try { const v = Number(localStorage.getItem('astra_vol')); if (localStorage.getItem('astra_vol') !== null && Number.isFinite(v)) this.volume = Math.max(0, Math.min(1, v)); this.muted = localStorage.getItem('astra_muted') === 'true'; } catch {}
@@ -156,15 +157,36 @@ export class AudioEngine {
     return { src, f, g, lfo, lg };
   }
 
-  /** Looping field ambience (fire roar, running water, wind howl). Level 0..1. */
+  /** Looping field ambience (fire roar, running water, wind howl). Level 0..1.
+   *  Callers must keep calling it while the field is alive; a loop that is not
+   *  refreshed for ~0.8 s fades itself out in updateListener (no stuck loops). */
   ambient(name, level, _position) {
     if (!this.ctx || this.ctx.state !== 'running' || !this.attacks) return;
     const v = this._amb[name] || (this._amb[name] = this._makeAmb(name));
     const t = this.now;
-    const target = Math.max(0, Math.min(1, level)) * (name === 'fire' ? 0.5 : name === 'water' ? 0.34 : 0.4);
+    const lv = Math.max(0, Math.min(1, level));
+    this._ambWant[name] = { lv, t: performance.now() };
+    const target = lv * (name === 'fire' ? 0.5 : name === 'water' ? 0.34 : 0.4);
     v.g.gain.setTargetAtTime(target, t, 0.3);
     v.lg.gain.setTargetAtTime(target * 0.35, t, 0.3);
-    if (name === 'wind') v.f.frequency.setTargetAtTime(340 + 340 * Math.max(0, Math.min(1, level)), t, 0.4);
+    if (name === 'wind') v.f.frequency.setTargetAtTime(340 + 340 * lv, t, 0.4);
+  }
+
+  /** Fade out any ambience whose owner stopped refreshing it (prevents loops). */
+  tickAmbience(nowMs = performance.now()) {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.attacks) return;
+    const t = this.now;
+    for (const name in this._amb) {
+      const want = this._ambWant[name];
+      if (!want) continue;
+      if (nowMs - want.t > 800) {
+        const v = this._amb[name];
+        v.g.gain.setTargetAtTime(0.0001, t, 0.25);
+        v.lg.gain.setTargetAtTime(0.0001, t, 0.25);
+        want.lv = 0;
+        want.t = nowMs;
+      }
+    }
   }
 
   stopMusic() {
@@ -175,7 +197,7 @@ export class AudioEngine {
   // Old attack/void/chant/element placeholder bank removed. Gameplay now emits
   // semantic, world-positioned attack events to the new layered soundscape.
   attack(event) { return this.attacks?.play(event); }
-  updateListener(camera) { this.attacks?.listener(camera); }
+  updateListener(camera) { this.attacks?.listener(camera); this.tickAmbience(); }
   stopEffects() { this.attacks?.stop(); for (const k in this._amb) { try { this._amb[k].g.gain.setTargetAtTime(0, this.now, 0.05); } catch { /* ok */ } } }
   suspend() { this.stopEffects(); this.ctx?.suspend?.().catch(() => {}); }
   dispose() { this.attacks?.dispose(); this.stopMusic(); for (const k in this._amb) { try { this._amb[k].src.stop(); this._amb[k].lfo.stop(); } catch { /* ok */ } } this.ctx?.close?.().catch(() => {}); }

@@ -185,19 +185,70 @@ export class AttackAudio {
     const p = clamp(power, 0.15, 1.6);
     const pitch = rand(0.96, 1.05); // small per-cast variation so repeats never machine-gun
     const sub = d.sub * pitch, body = d.body * pitch;
-    const decay = type === 'vortex' ? clamp(duration, 0.3, 5) : (type === 'flight' || type === 'charge' || type === 'draw' ? 5 : d.long * (0.55 + 0.45 * p));
+    const decay = (type === 'vortex' || type === 'vacuum') ? clamp(duration, 0.4, 6)
+      : type === 'voidBurst' ? clamp(duration, 1, 6)
+      : (type === 'flight' || type === 'charge' || type === 'draw') ? 5 : d.long * (0.55 + 0.45 * p);
     const life = type === 'impact' ? decay : decay + 0.4;
     const v = this._voice(position, life + 0.6);
     if (!v) return null;
     const L = (x) => this._layer(v, x);
 
-    if (type === 'vortex') {
-      // A rift: descending sub, distorted roar, matter screaming inward.
-      L({ freq: sub * 2.2, to: 22, duration: life, gain: 0.32 * p, cutoff: 380, end: 60 });
-      L({ freq: sub * 3.02, to: sub * 1.3, duration: life, gain: 0.12 * p, wave: 'sawtooth', cutoff: 300, end: 70, drive: 1.6 });
-      L({ noise: true, duration: life, gain: 0.34 * p, attack: 0.12, filter: 'lowpass', cutoff: 1100, end: 50, tremolo: 1.8 });
-      L({ noise: true, duration: life, gain: 0.2 * p, attack: 0.2, filter: 'bandpass', cutoff: 1600, end: 90, q: 2.5 });
-      for (let i = 0; i < 4; i++) L({ freq: rand(1400, 3400), to: rand(120, 260), duration: rand(0.5, 1.2), when: rand(0, life * 0.7), gain: 0.03, wave: 'sine', cutoff: 2600, end: 400 });
+    if (type === 'vortex' || type === 'vacuum') {
+      // Horror of a black hole opening: infrasonic weight you feel, a reversed
+      // inhale as space rushes in, distorted groans, a narrow vacuum howl,
+      // dissonant temple-gong partials, whispers and a slow heartbeat pulse.
+      const dur = Math.max(0.8, life);
+      const abyss = astra === 'brahmashira';
+      const w = p * (abyss ? 1.18 : 1.0);
+      // 1) infrasonic floor that sinks as the rift grows
+      L({ freq: sub * 2.6, to: 17, duration: dur, attack: 0.18, gain: 0.46 * w, cutoff: 260, end: 38, drive: 1.5 });
+      L({ freq: sub * 1.72, to: sub * 0.62, duration: dur, attack: 0.32, gain: 0.30 * w, wave: 'sawtooth', cutoff: 170, end: 42, drive: 2.4, detune: 17 });
+      // 2) reversed inhale: air and matter pulled into the hole
+      L({ noise: true, duration: dur * 0.92, attack: 0.55, gain: 0.34 * w, filter: 'bandpass', cutoff: 80, end: 1500, q: 2.0, tremolo: 1.1 });
+      L({ noise: true, duration: dur, attack: 0.35, gain: 0.24 * w, filter: 'highpass', cutoff: 180, end: 5200 });
+      // 3) distorted space growl (detuned pair beats slowly)
+      L({ freq: sub * 3.05, to: sub * 1.12, duration: dur, attack: 0.28, gain: 0.16 * w, wave: 'sawtooth', cutoff: 330, end: 58, drive: 3.4, detune: -11 });
+      L({ freq: sub * 3.05 * 1.008, to: sub * 1.12 * 1.01, duration: dur, attack: 0.34, gain: 0.12 * w, wave: 'sawtooth', cutoff: 300, end: 52, drive: 3.4, detune: 13 });
+      // 4) vacuum howl: a very narrow band of "air" whistling past the horizon
+      L({ noise: true, duration: dur, attack: 0.45, gain: 0.20 * w, filter: 'bandpass', cutoff: 230, end: 540, q: 9, tremolo: 0.5 });
+      // 5) dissonant gongs: the temple bell stretched into space
+      this._bell(v, { base: sub * 2.0, dur: dur * 0.95, gain: 0.075 * w, partials: [1, 1.37, 2.09, 2.98, 4.13], spread: 1.012 });
+      this._bell(v, { base: sub * 2.0 * 1.03, dur: dur * 0.85, gain: 0.055 * w, partials: [1, 1.41, 2.13, 3.17], spread: 1.006, when: 0.22 });
+      // 6) whispers / distant screams falling in pitch
+      for (let i = 0; i < 7; i++) {
+        L({ noise: true, when: rand(0.1, dur * 0.78), duration: rand(0.25, 0.65), attack: 0.1, gain: 0.055 * w,
+          filter: 'bandpass', cutoff: rand(1700, 4400), end: rand(200, 560), q: 13, tremolo: rand(4, 9) });
+      }
+      // 7) slow heartbeat pulse: the hole's gravity thudding
+      const beats = Math.max(1, Math.floor(dur / 0.52));
+      for (let i = 0; i < beats; i++) {
+        L({ freq: sub * 1.25, to: sub * 0.68, when: i * 0.52, duration: 0.5, attack: 0.008, gain: 0.18 * w, cutoff: 190, end: 58, drive: 1.3 });
+      }
+      if (abyss) {
+        // five rifts: a chorus of groans ahahead of the detonation
+        for (let i = 0; i < 4; i++) L({ freq: rand(38, 62), to: rand(20, 30), when: rand(0.1, dur * 0.6), duration: rand(0.8, 1.6), attack: 0.2, gain: 0.12 * w, wave: 'triangle', cutoff: 180, end: 50, drive: 1.6 });
+      }
+      return v;
+    }
+
+    if (type === 'voidBurst') {
+      // Detonation of a rift: vacuum snaps, sub collapses, glassy space shimmer
+      const dur = Math.max(1.4, life);
+      const abyss = astra === 'brahmashira';
+      const w = p * (abyss ? 1.25 : 1.0);
+      // the air slams back in
+      L({ noise: true, duration: 0.55, attack: 0.002, gain: 0.5 * w, filter: 'lowpass', cutoff: 6200, end: 130 });
+      L({ noise: true, duration: 0.9, attack: 0.14, gain: 0.36 * w, filter: 'highpass', cutoff: 260, end: 4400 });
+      // colossal sub drop
+      L({ freq: sub * 2.5, to: 13, duration: dur * 0.85, attack: 0.005, gain: 0.52 * w, cutoff: 300, end: 30, drive: 2.6 });
+      L({ freq: sub * 1.5, to: sub * 0.34, duration: dur, attack: 0.02, gain: 0.34 * w, wave: 'sawtooth', cutoff: 220, end: 38, drive: 3.2, detune: 12 });
+      // tearing shockwave and thunder-roll
+      L({ noise: true, duration: dur, attack: 0.02, gain: 0.36 * w, filter: 'lowpass', cutoff: 900, end: 42, tremolo: 3.4 });
+      L({ noise: true, when: 0.12, duration: dur * 0.8, attack: 0.2, gain: 0.2 * w, filter: 'lowpass', cutoff: 180, end: 36 });
+      // space shimmer: glassy descending partials
+      for (let i = 0; i < 6; i++) L({ freq: rand(5200, 9400), to: rand(170, 420), when: 0.03 + i * 0.06, duration: rand(0.7, 1.7), gain: 0.045 * w, wave: 'sine', cutoff: 8200, end: 600 });
+      this._bell(v, { base: sub * 2.2, dur: dur * 0.8, gain: 0.085 * w, partials: [1, 1.5, 2.01, 2.66, 3.42], when: 0.05, spread: 1.009 });
+      this._crackle(v, { count: 14, span: dur * 0.6, start: 0.4, gain: 0.05 * w, min: 800, max: 3600 });
       return v;
     }
 
