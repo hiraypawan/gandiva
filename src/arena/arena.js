@@ -83,7 +83,7 @@ export class Arena {
 
     // ---- stick powers: elements, snakes, clones, black holes, line cut
     this.elements = new Elements(scene, {
-      env, fx, audio, destruction,
+      env, fx, audio, destruction, nature,
       onBurn: (e, dmg, kind) => this._burnEnemy(e, dmg, kind),
     });
     this.snakes = new SnakeSwarm(scene, {
@@ -511,9 +511,22 @@ export class Arena {
         { name: 'You', hp: pf.hp, maxHp: pf.maxHp, dead: pf.dead, isPlayer: true },
         ...this.allies.map((f) => ({ name: f.name, hp: f.hp, maxHp: f.maxHp, dead: f.dead })),
       ],
-      enemies: this.enemies.map((f) => ({ name: f.name, hp: f.hp, maxHp: f.maxHp, dead: f.dead })),
+      enemies: this.enemies.map((f) => ({
+        name: f.name, hp: f.hp, maxHp: f.maxHp, dead: f.dead, st: this._statusLine(f),
+      })),
     };
     this.hud.updateRoster(data);
+  }
+
+  /** Compact status readout for the roster chip (burning / wet / bound / stunned / poisoned). */
+  _statusLine(f) {
+    const out = [];
+    if ((f.stunT || 0) > 0) out.push('STILL');
+    if ((f.rootT || 0) > 0) out.push('BOUND');
+    if ((f.venomT || 0) > 0) out.push('VENOM');
+    if ((f.burnT || 0) > 0 && (f.wetT || 0) <= 0) out.push('BURNING');
+    if ((f.wetT || 0) > 0) out.push('SOAKED');
+    return out.join(' · ');
   }
 
   // ------------------------------------------------------------ astra casting
@@ -530,7 +543,7 @@ export class Arena {
   _aimPoint() {
     const origin = _aimOrigin.copy(this.camera.position);
     const fwd = this.player.forward();
-    let best = null, bestMiss = 3.2;
+    let best = null, bestMiss = 1.7;
     for (const f of this.enemies) {
       if (f.dead) continue;
       _aimTarget.set(f.pos.x, 1.3, f.pos.z);
@@ -551,20 +564,37 @@ export class Arena {
     return point;
   }
 
-  _aoeDamage(center, radius, dmg, { byPlayer = true, field = 0 } = {}) {
+  /**
+   * Area damage with an elemental knock profile.
+   * knock: 'blast' | 'fire' | 'water' | 'wind' | 'lightning' | 'void' | 'light'
+   * dir: optional unit XZ direction (wind shoves along the gust, not radially)
+   */
+  _aoeDamage(center, radius, dmg, { byPlayer = true, field = 0, knock = 'blast', dir = null, knockMul = 1, wet = 0 } = {}) {
+    const KNOCK = { blast: 1, fire: 0.8, water: 0.6, wind: 1.7, lightning: 0.5, void: 1.15, light: 0.9 };
+    const km = (KNOCK[knock] ?? 1) * knockMul;
     let hits = 0;
     for (const f of this.enemies) {
       if (f.dead) continue;
       const d = Math.hypot(f.pos.x - center.x, f.pos.z - center.z);
       if (d > radius) continue;
-      const k = 1 - 0.35 * clamp(d / radius, 0, 1);
-      f.takeDamage(dmg * k);
-      // blast wave shoves the fighter outward
+      // wet foes take more from lightning and cannot burn
+      let dmgK = 1 - 0.35 * clamp(d / radius, 0, 1);
+      if (knock === 'lightning' && (f.wetT || 0) > 0) dmgK *= 1.3;
+      f.takeDamage(dmg * dmgK);
+      // statuses from the element
+      if (wet > 0) f.wetT = Math.max(f.wetT || 0, wet);
+      if (knock === 'fire' && (f.wetT || 0) <= 0) {
+        f.burnT = Math.max(f.burnT || 0, 3.2);
+        f.burnDps = Math.max(f.burnDps || 0, 4.5);
+        f._applyMarks?.();
+      }
+      // element-specific shove
       if (f.knock) {
         const dx = f.pos.x - center.x, dz = f.pos.z - center.z;
         const dl = Math.hypot(dx, dz) || 1;
-        const push = (1 - clamp(d / radius, 0, 1)) * 15 + 4;
-        f.knock.x += (dx / dl) * push; f.knock.z += (dz / dl) * push;
+        const push = ((1 - clamp(d / radius, 0, 1)) * 15 + 4) * km;
+        const ux = dir ? dir.x : dx / dl, uz = dir ? dir.z : dz / dl;
+        f.knock.x += ux * push; f.knock.z += uz * push;
       }
       if (field > 0) f.fireTimer = Math.max(f.fireTimer, field);
       if (byPlayer) {
@@ -606,6 +636,8 @@ export class Arena {
   _hurtFighter(f, dmg, kind) {
     if (!f || f.dead) return;
     f.takeDamage(dmg);
+    // a heavy blow wakes a stunned foe early (unless it is a drowning stun)
+    if (dmg >= 26 && (f.stunT || 0) > 0.4 && kind !== 'water') f.stunT = Math.min(f.stunT, 0.2);
     if (kind === 'snake') {
       f.venomT = Math.max(f.venomT || 0, 3.5);
       f.venomDps = Math.max(f.venomDps || 0, 4.5);

@@ -172,7 +172,7 @@ export class AttackAudio {
     }
   }
 
-  play({ type = 'impact', astra = 'agni', position, power = 1, duration = 1 } = {}) {
+  play({ type = 'impact', astra = 'agni', position, power = 1, duration = 1, delay = 0 } = {}) {
     // Several visual layers can describe the same landing in one simulation tick.
     if (type === 'impact' && position) {
       const t = this.ctx.currentTime, key = astra + ':' + Math.round(position.x / 2) + ':' + Math.round(position.z / 2);
@@ -221,6 +221,66 @@ export class AttackAudio {
       L({ noise: true, duration: life, attack: 0.06, gain: 0.1 * p, filter: 'bandpass', cutoff: Math.min(6000, d.air), end: 700, q: 3.6 });
       L({ freq: 1500 * pitch, to: 380, duration: life, gain: 0.02 * p, cutoff: 2400, end: 700 });
       if (astra === 'anjalika') L({ freq: 2600, to: 1100, duration: Math.min(0.7, life), gain: 0.05 * p, wave: 'sawtooth', cutoff: 5200, end: 1400, drive: 1.4 });
+      return v;
+    }
+
+    if (type === 'splash') {
+      // water crashing into ground: broadband surge, foam hiss, falling droplets
+      const dur = clamp(0.9 + p * 0.7, 0.6, 2.2);
+      L({ noise: true, duration: dur, attack: 0.05, gain: 0.34 * p, filter: 'bandpass', cutoff: 1500, end: 260, q: 0.9, tremolo: 1.6 });
+      L({ noise: true, duration: 0.28, attack: 0.004, gain: 0.26 * p, filter: 'highpass', cutoff: 1800, end: 4200 });
+      L({ noise: true, duration: dur * 1.2, attack: 0.12, gain: 0.16 * p, filter: 'bandpass', cutoff: 3200, end: 1400, q: 1.4 });
+      L({ freq: 120, to: 62, duration: dur * 0.7, attack: 0.02, gain: 0.2 * p, cutoff: 300, end: 70 });
+      for (let i = 0; i < 9; i++) {
+        const f = rand(260, 780);
+        L({ freq: f, to: f * rand(1.5, 2.4), duration: rand(0.06, 0.14), when: rand(0.05, dur * 0.7), gain: 0.03 * p, wave: 'sine', cutoff: 1800, end: 900 });
+      }
+      return v;
+    }
+
+    if (type === 'cyclone') {
+      // howling vortex: rising air band + low moan + debris rattle
+      const dur = clamp(1.2 + p * 1.1, 0.9, 3.2);
+      L({ noise: true, duration: dur, attack: 0.18, gain: 0.3 * p, filter: 'bandpass', cutoff: 380, end: 950, q: 4.5, tremolo: 0.85 });
+      L({ noise: true, duration: dur, attack: 0.3, gain: 0.16 * p, filter: 'bandpass', cutoff: 900, end: 2200, q: 6, tremolo: 2.2 });
+      L({ freq: 180, to: 340, duration: dur * 0.9, attack: 0.25, gain: 0.1 * p, wave: 'sine', cutoff: 1200, end: 400, tremolo: 4.5 });
+      L({ freq: 90, to: 62, duration: dur, attack: 0.2, gain: 0.16 * p, cutoff: 260, end: 90 });
+      this._crackle(v, { count: 10, span: dur * 0.8, gain: 0.045 * p, min: 700, max: 2400, q: 2.2 });
+      return v;
+    }
+
+    if (type === 'meteor') {
+      // descending whistle into a burning slam
+      L({ freq: 1500, to: 180, duration: 0.85, attack: 0.05, gain: 0.09 * p, wave: 'sawtooth', cutoff: 3000, end: 500, drive: 1.4, when: 0 });
+      L({ noise: true, duration: 0.9, attack: 0.1, gain: 0.28 * p, filter: 'bandpass', cutoff: 2200, end: 500, q: 2.2 });
+      L({ noise: true, when: 0.82, duration: 0.12, attack: 0.002, gain: 0.4 * p, filter: 'highpass', cutoff: 5200, end: 1200 });
+      L({ freq: sub * 2.2, to: sub * 0.5, when: 0.82, duration: 1.6, attack: 0.006, gain: 0.34 * p, cutoff: 420, end: 60, drive: 1.6 });
+      L({ noise: true, when: 0.82, duration: 1.7, attack: 0.04, gain: 0.26 * p, filter: 'lowpass', cutoff: 900, end: 140, tremolo: 7 });
+      this._crackle(v, { count: 10, span: 1.3, start: 0.85, gain: 0.06 * p });
+      return v;
+    }
+
+    if (type === 'thunder') {
+      // delayed rolling thunder: crack, then the low rumble arriving late
+      const lag = clamp(delay, 0, 2.5);
+      for (let i = 0; i < 3; i++) L({ noise: true, when: lag + i * 0.02, duration: 0.05 + i * 0.02, attack: 0.001, gain: 0.4 * p / (i + 1), filter: 'highpass', cutoff: 5600 - i * 900, end: 1400 });
+      L({ noise: true, when: lag + 0.03, duration: 1.8 + p, attack: 0.07, gain: 0.32 * p, filter: 'lowpass', cutoff: 420, end: 50, tremolo: 3.6 });
+      L({ noise: true, when: lag + 0.22, duration: 1.6, attack: 0.14, gain: 0.2 * p, filter: 'lowpass', cutoff: 200, end: 42 });
+      L({ freq: sub * 1.6, to: sub * 0.45, when: lag, duration: 1.5, attack: 0.004, gain: 0.2 * p, cutoff: 260, end: 50 });
+      return v;
+    }
+
+    if (type === 'hiss' || type === 'snake') {
+      L({ noise: true, duration: 0.55, attack: 0.01, gain: 0.2 * p, filter: 'highpass', cutoff: 4200, end: 6200, tremolo: 15 });
+      L({ freq: 1500, to: 950, duration: 0.4, attack: 0.02, gain: 0.04 * p, wave: 'sawtooth', cutoff: 2400, end: 900, tremolo: 24 });
+      return v;
+    }
+
+    if (type === 'blade') {
+      // a travelling cut: bright air split + delayed metal ring
+      L({ noise: true, duration: 0.22, attack: 0.003, gain: 0.36 * p, filter: 'bandpass', cutoff: 6800, end: 800, q: 7 });
+      L({ freq: 2800, to: 900, duration: 0.3, attack: 0.004, gain: 0.09 * p, wave: 'sawtooth', cutoff: 5200, end: 1400, drive: 1.6 });
+      this._bell(v, { base: body * 4.4, dur: 1.1, gain: 0.05 * p, when: 0.05 });
       return v;
     }
 

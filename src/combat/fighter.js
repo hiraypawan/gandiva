@@ -255,6 +255,7 @@ export class Fighter {
     this.stateT = 0;
     this.hitFlash = 0;
     this.stunT = 0; this.venomT = 0; this.venomDps = 0;
+    this.rootT = 0; this.wetT = 0; this.burnDps = 0;
     this.aimPose = 0; this.aimDraw = 0; this.lean = 0; this._leanTarget = 0; this._pitchLean = 0;
     this.soot = 0; this.burnT = 0; this._smokeT = 0;
     this.knock.set(0, 0, 0);
@@ -294,6 +295,11 @@ export class Fighter {
       const kr = Math.hypot(this.pos.x, this.pos.z);
       if (kr > 42) { this.pos.x *= 42 / kr; this.pos.z *= 42 / kr; }
       this.root.position.set(this.pos.x, this.pos.y, this.pos.z);
+    }
+
+    if (this.wetT > 0) {
+      this.wetT -= dt;
+      if (this.wetT <= 0) this.wetT = 0;
     }
 
     // burning clothes: smoke, embers and spreading soot while the fire lasts
@@ -351,14 +357,19 @@ export class Fighter {
     let advance = 0;
     if (dist > 19) advance = 1;
     else if (dist < 9) advance = -0.85;
+    // Nagastra bind: rooted in place (can still aim and shoot)
+    if ((this.rootT || 0) > 0) { this.rootT -= dt; advance = 0; }
+    // soaked ground slows the fighter's footing
+    const wetSlow = (this.wetT || 0) > 0 ? 0.72 : 1;
 
     // strafe, flipping direction every few seconds
     this.strafeT -= dt;
     if (this.strafeT <= 0) { this.strafeT = 1.4 + Math.random() * 2.4; this.strafeDir *= -1; }
-    const strafe = this.aiming ? 0.28 : 0.55;
+    let strafe = this.aiming ? 0.28 : 0.55;
+    if ((this.rootT || 0) > 0) strafe = 0;
 
-    let vx = dirx * advance * this.speed + -dirz * this.strafeDir * this.speed * strafe;
-    let vz = dirz * advance * this.speed + dirx * this.strafeDir * this.speed * strafe;
+    let vx = (dirx * advance * this.speed + -dirz * this.strafeDir * this.speed * strafe) * wetSlow;
+    let vz = (dirz * advance * this.speed + dirx * this.strafeDir * this.speed * strafe) * wetSlow;
 
     // keep a little distance from team-mates so the line does not collapse
     for (const c of combatants) {

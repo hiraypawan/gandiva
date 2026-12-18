@@ -143,6 +143,7 @@ const css = `
   .chip .cb i { display: block; height: 100%; transform-origin: left; transition: transform .12s linear;
     background: linear-gradient(90deg, #c08a2a, #f5c860); }
   .team-col.right .chip .cb i { background: linear-gradient(90deg, #8a1f12, #e2502a); }
+  .chip .cs { font-size: 9px; letter-spacing: .09em; color: #ffb37a; height: 10px; line-height: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chip.me { border-color: rgba(255,220,140,.6); }
   .chip.dead { opacity: .32; }
   .chip.dead .cn span:first-child { text-decoration: line-through; }
@@ -367,11 +368,11 @@ export class HUD {
     this.rosterCols[side] = list.map((m) => {
       const el = document.createElement('div');
       el.className = 'chip' + (m.isPlayer ? ' me' : '');
-      el.innerHTML = '<div class="cn"><span></span><em></em></div><div class="cb"><i></i></div>';
+      el.innerHTML = '<div class="cn"><span></span><em></em></div><div class="cb"><i></i></div><div class="cs"></div>';
       el.querySelector('span').textContent = m.name;
       el.querySelector('em').textContent = '0%';
       col.appendChild(el);
-      return { el, pct: el.querySelector('em'), fill: el.querySelector('.cb i') };
+      return { el, pct: el.querySelector('em'), fill: el.querySelector('.cb i'), cs: el.querySelector('.cs') };
     });
   }
 
@@ -390,6 +391,7 @@ export class HUD {
       c.fill.style.transform = `scaleX(${k})`;
       c.pct.textContent = m.dead ? 'DOWN' : Math.round(k * 100) + '%';
       c.el.classList.toggle('dead', !!m.dead);
+      if (c.cs) c.cs.textContent = m.dead ? '' : (m.st || '');
     });
     apply(this.rosterCols.left, data.allies);
     apply(this.rosterCols.right, data.enemies);

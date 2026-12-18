@@ -72,6 +72,7 @@ export class Powers {
     this.confuseT = 0;
     this.storm = null;
     this.stormT = 0;
+    this.pashupataUsed = false;
     this.flying = [];
     this.pending = []; // [{t, fn}]
     this._enemyScratch = []; // reused each update — no per-frame array allocation
@@ -111,6 +112,7 @@ export class Powers {
     this.drawing = false;
     this.speedT = 0; this.confuseT = 0;
     this.storm = null; this.stormT = 0;
+    this.pashupataUsed = false;
     for (const f of this.flying) this.scene.remove(f.group);
     this.flying.length = 0;
     this.pending.length = 0;
@@ -122,7 +124,10 @@ export class Powers {
     this.elements.clear();
     this.env?.setSky?.({ dark: 0, storm: 0, tintAmt: 0, tint: 0xbfd6ee });
     this.env?.setStars?.(0);
-    for (const e of this.getEnemies()) { e.stunT = 0; e.venomT = 0; e.venomDps = 0; }
+    for (const e of this.getEnemies()) {
+      e.stunT = 0; e.venomT = 0; e.venomDps = 0; e.burnT = 0; e.burnDps = 0;
+      e.wetT = 0; e.rootT = 0; e.stunWake = 0;
+    }
     this.player.setGadaColor(0xffb347);
     this.player.speed = 5.2;
     this.hud?.setSelected?.(-1);
@@ -290,13 +295,16 @@ export class Powers {
     this.clones.update(dt, time, { enemies });
     this.pashupata.update(dt, time);
 
-    // ---- vision: blur while drawing, dark while a black hole is open
-    const dark = clamp(this.blackHoles._dark * 0.85, 0, 1);
+    // ---- vision: blur while drawing, a *capped* dim while a black hole is open
+    // (full-strength dark used to black out the whole frame — cap it so the
+    //  player can always see the sky and the fight)
+    const dark = clamp(this.blackHoles._dark * 0.42, 0, 0.5);
     const blur = this.drawing ? 0.3 : (this.charging ? 0.06 * this.chargeVal : 0);
-    this.fx?.renderer?.setVision?.(blur, dark + (this.drawing ? 0.08 : 0));
+    this.fx?.renderer?.setVision?.(blur, dark + (this.drawing ? 0.06 : 0));
 
     // ---- guide ring on the ground under the crosshair
     const showGuide = !player.dead && (this.selected >= 0 || player.focused);
+    const spent = astra && astra.id === 'pashupata' && this.pashupataUsed;
     if (showGuide) {
       const gp = this.drawing ? this.pashupata.points[this.pashupata.points.length - 1] || this.freePoint() : this.targetPoint();
       this.guide.visible = true; this.dot.visible = true;
@@ -306,8 +314,8 @@ export class Powers {
       const baseR = this.drawing ? 0.75 : (astra && !this.drawing ? Math.min(6.5, 1.6 + (astra.radius ?? 4) * 0.34) : 1.3);
       const ch = this.charging ? 0.85 + this.chargeVal * 0.4 : 1;
       this.guide.scale.setScalar(baseR * ch * (1 + 0.04 * Math.sin(time * 6)));
-      this.guideMat.opacity = this.charging ? 0.55 + 0.3 * this.chargeVal : 0.42 + 0.14 * Math.sin(time * 5);
-      this.guideMat.color.set(astra ? astra.color : 0xffcc66);
+      this.guideMat.opacity = spent ? 0.14 : (this.charging ? 0.55 + 0.3 * this.chargeVal : 0.42 + 0.14 * Math.sin(time * 5));
+      this.guideMat.color.set(spent ? 0x555566 : (astra ? astra.color : 0xffcc66));
       this.dot.scale.setScalar(this.charging ? 1 + this.chargeVal * 0.8 : 1);
     } else if (this.guide.visible) {
       this.guide.visible = false; this.dot.visible = false;
@@ -319,6 +327,11 @@ export class Powers {
     const p = this.player;
     this.holding = true; this.holdT = 0; this.charging = false; this.chargeVal = 0; p.charge = 0;
     if (astra && astra.id === 'pashupata') {
+      if (this.pashupataUsed) {
+        this.hud?.toast?.('PASHUPATASTRA', 'Spent — one use per battle.', 1300);
+        this.audio?.sfx?.('ui');
+        return;
+      }
       this.drawing = true;
       this._chargeSound = this.audio?.attack({ type: 'charge', astra: 'pashupata', position: p.pos });
       this.pashupata.begin();
@@ -392,7 +405,7 @@ export class Powers {
     }
     const pts = this.pashupata.end();
     this.player.startSwing(0.6, 'slash');
-    if (pts && pts.length >= 2) { this.onCast?.(ASTRAS.find((x) => x.id === 'pashupata')); this._cutLine(pts); }
+    if (pts && pts.length >= 2) { this.pashupataUsed = true; this.onCast?.(ASTRAS.find((x) => x.id === 'pashupata')); this._cutLine(pts); }
     else this.pashupata.clear();
   }
 
@@ -443,81 +456,145 @@ export class Powers {
       this.hud?.toast?.(astra.name, `${doused} patches of fire put out`, 1300);
     }
   }
+  // ---- shared helpers -------------------------------------------------
+  /** Unit XZ direction from the caster to a ground point (wind pushes along it). */
+  _aimDir(gp) {
+    const p = this.player.pos;
+    const dx = gp.x - p.x, dz = gp.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return { x: dx / d, z: dz / d };
+  }
 
-  // ---- 1 Agneyastra: fire that spreads through grass and houses
+  /** Knock enemy arrows out of the air inside a radius (wind scatter / astra counter). */
+  _scatterArrows(x, z, radius) {
+    if (!this.arrows) return 0;
+    let n = 0;
+    const lists = [this.arrows.arrows || [], this.arrows.bossArrows || []];
+    for (const list of lists) {
+      for (const a of list) {
+        if (!a || a.dead) continue;
+        if (Math.hypot(a.pos.x - x, a.pos.z - z) < radius) {
+          a.dead = true;
+          if (a.kill) a.kill();
+          this.fx?.sparkBurst(new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z), { count: 8, color: 0xf2e8d6, speed: 6, size: 0.5, life: 0.5, gravity: 6 });
+          n++;
+        }
+      }
+    }
+    return n;
+  }
+
+  _wetFoe(f, dur = 6) { f.wetT = Math.max(f.wetT || 0, dur); }
+
+  /** Nearest living foe to a point (used for execute + bind). */
+  _nearestFoe(x, z, maxDist = 3.2) {
+    let best = null, bd = maxDist;
+    for (const e of this.getEnemies()) {
+      if (!e || e.dead) continue;
+      const d = Math.hypot(e.pos.x - x, e.pos.z - z);
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+
+  // ---- 1 Agneyastra: real fire that spreads through grass and houses
   _agni(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const gy = terrainHeight(gp.x, gp.z);
     const x = gp.x, z = gp.z;
+    const base = new THREE.Vector3(x, gy, z);
     if (mode === 'hold') {
-      const scale = 1.3 + q * 0.5;
-      const pos = new THREE.Vector3(x, gy + 0.4, z);
-      this.fx.beam(new THREE.Vector3(x + 1.5, 36, z - 1), new THREE.Vector3(x, gy + 0.2, z), astra.color2, 1.6);
-      this.nature?.flameColumn(new THREE.Vector3(x, gy, z), { radius: 2.4 + q, height: 13 + q * 4, life: 1.9 });
-      this.nature?.flameColumn(new THREE.Vector3(x + 1.6, gy, z - 1.2), { radius: 1.3, height: 7, life: 1.4 });
-      this.nature?.flameColumn(new THREE.Vector3(x - 1.4, gy, z + 1.3), { radius: 1.2, height: 6, life: 1.3 });
-      this.nature?.shockDome(new THREE.Vector3(x, gy + 1.2, z), { radius: 5 + q * 1.5, life: 0.65, colors: [0xff5a1a, 0xffe6a0] });
-      this._burst(pos, astra, scale, true);
-      this.fx.sparkBurst(pos, { count: 70, color: 0xffb040, speed: 16, size: 0.9, life: 1.2, gravity: 6, up: 0.6 });
-      this.fx.dustBurst({ x, y: gy + 0.3, z }, { count: 18, color: 0x3a2a22, speed: 7, size: 3.2, life: 2.2, up: 0.5 });
-      const r = 6.5 + q * 3;
-      this.elements.ignite(x, z, r, 1.5 + q * 0.4);
-      this.aoe(gp, r, 52 + q * 24);
-      this.destruction?.blast({ x, y: gy, z }, r, astra, { scale: 1.1 + q * 0.3 });
-      this.fx.groundGlow?.(x, gy + 0.07, z, r * 1.8, 0xff6a1e, 3.8);
-      this.fx.flash(0xffa040, 0.25);
-      this.fx.grade?.(0xff8a3a, 0.34, { haze: 0.9 });
-      this.fx.hitStopPulse?.(0.06);
-      this.hud?.toast?.(astra.name, 'Meteor strike — the field is burning', 1600);
+      // Meteor: telegraph first, then a burning fireball falls from the sky
+      const r = 8 + q * 3;
+      const delay = 0.85;
+      this.fx?.groundTelegraph?.(gp, r, astra.color, delay + 0.15);
+      this.nature?.meteorStrike(new THREE.Vector3(x, gy, z), {
+        delay, radius: 2.4 + q * 0.9, height: 36, colors: [0xd82600, 0xffe27a],
+      });
+      this.audio?.attack({ type: 'meteor', astra: 'agni', position: base, power: 1.1 + q * 0.4 });
+      this.fx?.grade?.(0xff8a3a, 0.18 + q * 0.08, { haze: 0.5 });
+      this.hud?.toast?.(astra.name, 'Meteor — take cover', 1400);
+      this.pending.push({
+        t: delay,
+        fn: () => {
+          this.fx?._acquireLight?.(0xff7a2a, 46 + q * 14, 24, x, gy + 2.2, z, 2.0);
+          this.nature?.fireBloom(base, { radius: r * 0.85, height: 12 + q * 4.5, life: 1.9 + q * 0.3, power: 1.3 + q * 0.4 });
+          this.nature?.shockDome(new THREE.Vector3(x, gy + 1.0, z), { radius: 5 + q * 1.5, life: 0.55, colors: [0xff5a1a, 0xffe6a0] });
+          this.fx?.sparkBurst({ x, y: gy + 0.3, z }, { count: 80, color: 0xffb040, speed: 17, size: 0.9, life: 1.3, gravity: 5, up: 0.7, spread: 1.4 });
+          this.fx?.dustBurst({ x, y: gy + 0.3, z }, { count: 20, color: 0x2a1e18, speed: 8, size: 3.4, life: 2.4, up: 0.5, spread: 1.6 });
+          this.elements.ignite(x, z, r, 1.6 + q * 0.4);
+          // a ring of flame blooms around the crater
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + 0.3;
+            const fx2 = x + Math.cos(a) * r * 0.65, fz2 = z + Math.sin(a) * r * 0.65;
+            const fy2 = terrainHeight(fx2, fz2);
+            this.nature?.flameColumn(new THREE.Vector3(fx2, fy2, fz2), { radius: 1.4 + Math.random() * 0.8, height: 4.5 + Math.random() * 3, life: 1.4 + Math.random() * 0.6 });
+          }
+          this.fx?.groundGlow?.(x, gy + 0.07, z, r * 1.8, 0xff6a1e, 3.6);
+          this.fx?.pulseRing?.(new THREE.Vector3(x, gy + 0.08, z), r * 1.5, 0xffb347, 0.6, gy + 0.08);
+          this.audio?.attack({ type: 'impact', astra: 'agni', position: base, power: 1.35 + q * 0.3 });
+          this.aoe(gp, r, 56 + q * 26, { knock: 'fire' });
+          this.destruction?.blast({ x, y: gy, z }, r, astra, { scale: 1.15 + q * 0.3 });
+          this.fx?.flash(0xffa040, 0.22);
+          this.fx?.hitStopPulse?.(0.06);
+          this.fx?.slowMoPulse?.(0.2, 0.45);
+          this.player.camShake = Math.max(this.player.camShake, 1.3);
+        },
+      });
       return;
     }
-    const r = 3.2 + combo * 0.6;
-    this.nature?.flameColumn(new THREE.Vector3(x, gy, z), { radius: r * 0.42, height: 4.2 + combo * 1.2, life: 1.25 });
-    this._burst(new THREE.Vector3(x, gy + 0.4, z), astra, 0.75 + combo * 0.1);
-    this.fx.sparkBurst({ x, y: gy + 0.5, z }, { count: 22 + combo * 8, color: 0xffa030, speed: 9, size: 0.7, life: 0.9, gravity: 5, up: 0.5 });
-    const lit = this.elements.ignite(x, z, r, 1.0 + combo * 0.12);
-    this.aoe(gp, r, 24 + combo * 8);
-    this.destruction?.blast({ x, y: gy, z }, r, astra, { scale: 0.6 + combo * 0.1 });
-    this.fx.groundGlow?.(x, gy + 0.07, z, r * 1.7, 0xff6a1e, 2.2);
-    this.fx.pulseRing?.(new THREE.Vector3(x, gy + 0.08, z), r * 1.25, 0xffb347, 0.5, gy + 0.08);
-    this.fx.grade?.(0xff8a3a, 0.18 + combo * 0.05, { haze: 0.32 + combo * 0.1 });
+    const r = 4.2 + combo * 0.8;
+    this.fx?._acquireLight?.(0xff7a2a, 26 + combo * 8, 16, x, gy + 1.4, z, 1.2);
+    this.nature?.fireBloom(base, { radius: r * 0.9, height: 5.4 + combo * 1.7, life: 1.2 + combo * 0.15, power: 0.55 + combo * 0.18 });
+    this.nature?.dustWave(new THREE.Vector3(x, gy + 0.02, z), { radius: 3.6 + combo * 0.5, height: 1.2, life: 1.2, colors: [0x2a1e18, 0x6a4e38] });
+    this.fx?.sparkBurst({ x, y: gy + 0.5, z }, { count: 24 + combo * 9, color: 0xffa030, speed: 7, size: 0.7, life: 1.1, gravity: -2.5, up: 0.9 });
+    this.fx?.sparkBurst({ x, y: gy + 0.8, z }, { count: 12 + combo * 4, color: 0xffe27a, speed: 11, size: 0.45, life: 0.8, gravity: 3 });
+    this.elements.ignite(x, z, r, 1.0 + combo * 0.14);
+    this.audio?.attack({ type: 'impact', astra: 'agni', position: base, power: 0.8 + combo * 0.12 });
+    this.aoe(gp, r, 24 + combo * 8, { knock: 'fire' });
+    this.destruction?.blast({ x, y: gy, z }, r, astra, { scale: 0.65 + combo * 0.1 });
+    this.fx?.groundGlow?.(x, gy + 0.07, z, r * 1.6, 0xff6a1e, 2.4);
+    this.fx?.grade?.(0xff8a3a, 0.16 + combo * 0.05, { haze: 0.34 + combo * 0.1 });
     this.hud?.toast?.(astra.name, combo > 1 ? `Fire wave ×${combo} — it spreads through the grass` : 'Fire catches the grass and spreads', 1200);
   }
 
-  // ---- 2 Varunastra: water puts fire out, wet ground, dried by wind
+  // ---- 2 Varunastra: solid water, real waves, puddles, steam, stun
   _varuna(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const gy = terrainHeight(gp.x, gp.z);
+    const base = new THREE.Vector3(gp.x, gy, gp.z);
     if (mode === 'hold') {
-      const r = 9 + q * 3;
-      const doused = this.elements.water(gp.x, gp.z, r, 1.5 + q * 0.5);
-      this.nature?.waterCrown(new THREE.Vector3(gp.x, gy, gp.z), { radius: r * 1.15, height: 6.5 + q * 2, life: 1.5 });
-      this.nature?.waterCrown(new THREE.Vector3(gp.x, gy, gp.z), { radius: r * 0.55, height: 9 + q * 2, life: 1.2, rotY: 1.3 });
-      this.fx.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.07, gp.z), r * 1.5, 0x8fd8ff, 0.65, gy + 0.07);
-      this._burst(new THREE.Vector3(gp.x, gy + 0.3, gp.z), astra, 1.25 + q * 0.3);
-      this.fx.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 70, color: 0x8fd8ff, speed: 16, size: 0.8, life: 1.2, gravity: 9, up: 0.8, spread: 1.6 });
-      this.fx.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 26, color: 0x9fd0e8, speed: 9, size: 3.4, life: 2.0, up: 0.5, spread: 2.2 });
-      // wave ring: sparks thrown outward in a circle
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2;
-        this.fx.sparkBurst({ x: gp.x + Math.cos(a) * r * 0.55, y: gy + 0.4, z: gp.z + Math.sin(a) * r * 0.55 }, { count: 5, color: 0xbfe8ff, speed: 5, size: 0.6, life: 1.0, gravity: 4, up: 0.8 });
-      }
-      this._aoeStun(gp, r * 0.92, 30 + q * 16, 0.8 + q * 0.4);
+      const r = 10 + q * 3.5;
+      const doused = this.elements.water(gp.x, gp.z, r, 1.6 + q * 0.5);
+      this.nature?.waterSurge(base, { radius: r * 1.05, height: 3.6 + q * 1.5, life: 1.45, power: 1.2 + q * 0.3 });
+      this.pending.push({ t: 0.18, fn: () => this.nature?.waterSurge(base, { radius: r * 0.75, height: 3.0 + q, life: 1.1, power: 1.0 }) });
+      this.nature?.waterCrown(base, { radius: r * 0.55, height: 6.2 + q * 2.2, life: 1.3 });
+      this.fx?.sparkBurst({ x: gp.x, y: gy + 0.8, z: gp.z }, { count: 80, color: 0xbfe8ff, speed: 15, size: 0.75, life: 1.2, gravity: 12, up: 0.9, spread: 1.6 });
+      this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 26, color: 0xa8d8f0, speed: 9, size: 3.2, life: 2.0, up: 0.5, spread: 2.0 });
+      this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r * 1.25, 0x8fd8ff, 0.7, gy + 0.09);
+      this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.6, 0x3f8fd8, 1.6);
+      this.audio?.attack({ type: 'impact', astra: 'varuna', position: base, power: 1.2 });
+      this._aoeStun(gp, r * 0.95, 30 + q * 16, 1.0 + q * 0.5);
       this._fireDouseNotice(doused, astra);
-      this.fx.flash(0x9fdcff, 0.2);
-      this.fx.grade?.(0x5fb0ff, 0.28);
+      this.fx?.flash(0x9fdcff, 0.16);
+      this.fx?.grade?.(0x3f9fff, 0.24);
+      this.fx?.hitStopPulse?.(0.05);
+      this.fx?.slowMoPulse?.(0.18, 0.5);
+      this.player.camShake = Math.max(this.player.camShake, 0.9);
       this.hud?.toast?.(astra.name, 'Tidal wave — fire drowned, ground soaked', 1500);
       return;
     }
-    const r = 4.6 + combo * 0.8;
-    const doused = this.elements.water(gp.x, gp.z, r, 1.0 + combo * 0.15);
-    this.nature?.waterCrown(new THREE.Vector3(gp.x, gy, gp.z), { radius: r * 0.95, height: 3.6 + combo * 0.6, life: 1.1 });
-    this.fx.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.07, gp.z), r * 1.15, 0x8fd8ff, 0.55, gy + 0.07);
-    this._burst(new THREE.Vector3(gp.x, gy + 0.3, gp.z), astra, 0.8);
-    this.fx.sparkBurst({ x: gp.x, y: gy + 0.5, z: gp.z }, { count: 24 + combo * 8, color: 0x8fd8ff, speed: 9, size: 0.65, life: 0.9, gravity: 10, up: 0.8, spread: 1.2 });
-    this.fx.dustBurst({ x: gp.x, y: gy + 0.3, z: gp.z }, { count: 12, color: 0xa8d8f0, speed: 5, size: 2.6, life: 1.4, up: 0.4 });
-    this.aoe(gp, r * 0.85, 18 + combo * 5);
-    this.fx.grade?.(0x5fb0ff, 0.18 + combo * 0.04);
+    const r = 5.2 + combo * 0.9;
+    const doused = this.elements.water(gp.x, gp.z, r, 1.0 + combo * 0.18);
+    this.nature?.waterSurge(base, { radius: r * 1.05, height: 2.3 + combo * 0.6, life: 1.15, power: 0.6 + combo * 0.2 });
+    this.nature?.waterCrown(base, { radius: r * 0.45, height: 2.6 + combo * 0.6, life: 0.95 });
+    this.fx?.sparkBurst({ x: gp.x, y: gy + 0.5, z: gp.z }, { count: 28 + combo * 9, color: 0xbfe8ff, speed: 8, size: 0.65, life: 1.0, gravity: 12, up: 0.9, spread: 1.2 });
+    this.fx?.dustBurst({ x: gp.x, y: gy + 0.3, z: gp.z }, { count: 10, color: 0xa8d8f0, speed: 4.5, size: 2.4, life: 1.5, up: 0.35 });
+    this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r * 1.2, 0x8fd8ff, 0.6, gy + 0.09);
+    this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.5, 0x3f8fd8, 1.4);
+    this.audio?.attack({ type: 'impact', astra: 'varuna', position: base, power: 0.85 + combo * 0.1 });
+    this.aoe(gp, r, 20 + combo * 6, { knock: 'water', wet: 6 });
+    this.fx?.grade?.(0x3f9fff, 0.15 + combo * 0.04);
     this._fireDouseNotice(doused, astra);
     if (!doused) this.hud?.toast?.(astra.name, 'Water splashes: wet ground, fire cannot catch here', 1200);
   }
@@ -528,61 +605,101 @@ export class Powers {
       const d = Math.hypot(f.pos.x - center.x, f.pos.z - center.z);
       if (d > radius) continue;
       this.hurt(f, dmg * (1 - 0.3 * d / radius), 'water');
-      f.stunT = Math.max(f.stunT, stun);
+      f.stunT = Math.max(f.stunT, stun * (1 - 0.35 * d / radius));
+      this._wetFoe(f, 7);
+      if (f.knock) {
+        const dx = f.pos.x - center.x, dz = f.pos.z - center.z;
+        const dl = Math.hypot(dx, dz) || 1;
+        const push = (1 - d / radius) * 6 + 1.5;
+        f.knock.x += (dx / dl) * push; f.knock.z += (dz / dl) * push;
+      }
       this.fx?.impact?.('flesh', new THREE.Vector3(f.pos.x, 1.2, f.pos.z), null, { scale: 0.7 });
     }
   }
 
-  // ---- 3 Vayavyastra: wind feeds fire, or blows it out and dries water
+  // ---- 3 Vayavyastra: a real cyclone that lifts, shoves and scatters arrows
   _vayu(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const gy = terrainHeight(gp.x, gp.z);
+    const base = new THREE.Vector3(gp.x, gy, gp.z);
+    const dir = this._aimDir(gp);
     const quench = mode === 'hold' || combo >= 3;
     if (!quench) {
-      const r = 9;
+      const r = 7 + combo * 0.6;
       const res = this.elements.wind(gp.x, gp.z, r, 'stoke', 1 + combo * 0.3);
-      this.nature?.windFunnel(new THREE.Vector3(gp.x, gy, gp.z), { radius: 4.2 + combo * 0.5, height: 8 + combo, life: 1.3, colors: [0xffc48a, 0xfff6e0], twist: 2.4, funnel: 0.4 });
-      this.fx.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 16, color: 0xdfeee6, speed: 8, size: 2.4, life: 1.3, up: 0.3, spread: 1.8 });
-      this.fx.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 22, color: 0xe8fff4, speed: 12, size: 0.5, life: 0.7, gravity: -1, up: 0.4 });
-      this.fx.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.2, 0xbfe6d9, 1.2);
-      this.fx.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.08, gp.z), 5.4, 0xcfeede, 0.45, gy + 0.08);
-      this.aoe(gp, 6.5, 14 + combo * 4);
-      this.fx.grade?.(0xbfe6d9, 0.14 + combo * 0.03);
-      this.hud?.toast?.(astra.name, res.fire ? `Wind feeds the fire (${combo}/3) — click again` : `Wind gathers (${combo}/3) — click 3 times to blow fire out`, 1300);
+      this.nature?.cyclone(base, { radius: r * 0.55, height: 9 + combo * 1.6, life: 1.4, power: 0.7 + combo * 0.2 });
+      this.fx?.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 24, color: 0xf0e6d4, speed: 10, size: 0.55, life: 0.9, gravity: -2, up: 0.5 });
+      this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 18, color: 0xc4b08c, speed: 7, size: 2.6, life: 1.4, up: 0.3, spread: 1.8 });
+      this.audio?.attack({ type: 'cyclone', astra: 'vayu', position: base, power: 0.7 + combo * 0.15 });
+      this.audio?.ambient?.('wind', 0.7);
+      const cut = this._scatterArrows(gp.x, gp.z, r);
+      this.aoe(gp, r, 13 + combo * 4, { knock: 'wind', dir, knockMul: 1.5 + combo * 0.3 });
+      this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.2, 0xcfc0a6, 1.2);
+      this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.08, gp.z), r * 0.85, 0xd8cbb4, 0.5, gy + 0.08);
+      this.fx?.grade?.(0xcfc0a6, 0.12 + combo * 0.03);
+      this.hud?.toast?.(astra.name, res.fire ? `Wind feeds the fire (${combo}/3) — click again` : (cut ? `Wind scatters ${cut} arrow${cut > 1 ? 's' : ''} (${combo}/3)` : `Wind gathers (${combo}/3) — click 3 times to blow fire out`), 1300);
       return;
     }
-    const r = 10 + q * 4;
+    const r = 11 + q * 4;
     const res = this.elements.wind(gp.x, gp.z, r, 'quench', 1.4 + q * 0.8);
-    this.nature?.windFunnel(new THREE.Vector3(gp.x, gy, gp.z), { radius: 6.5 + q * 2, height: 15 + q * 4, life: 1.7, twist: 3.2, funnel: 0.55 });
-    this.nature?.windFunnel(new THREE.Vector3(gp.x, gy, gp.z), { radius: 4.5, height: 11, life: 1.4, twist: -3.4, funnel: 0.5, colors: [0xbfe6d9, 0xffffff] });
-    this.fx.dustBurst({ x: gp.x, y: gy + 0.5, z: gp.z }, { count: 30, color: 0xdfeee6, speed: 13, size: 3.2, life: 1.7, up: 0.4, spread: 2.6 });
-    this.fx.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 14, color: 0x4a4a4a, speed: 6, size: 2.6, life: 1.8, up: 0.9 });
-    this.fx.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 44, color: 0xffffff, speed: 18, size: 0.55, life: 0.8, gravity: -1, up: 0.4 });
-    this.fx.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.3, 0xcfeede, 1.4);
-    this.aoe(gp, r * 0.85, 22 + q * 10);
-    this.fx.flash(0xdff4ee, 0.12);
-    this.fx.grade?.(0xbfe6d9, 0.24);
-    this.fx.hitStopPulse?.(0.04);
-    this.hud?.toast?.(astra.name, res.fire ? `Gale blows out ${res.fire} fires` : res.wet ? 'Wind dries the wet ground' : 'Gale sweeps the field', 1400);
+    this.nature?.cyclone(base, { radius: r * 0.55, height: 15 + q * 4, life: 1.8, power: 1.2 + q * 0.4 });
+    this.fx?.dustBurst({ x: gp.x, y: gy + 0.5, z: gp.z }, { count: 34, color: 0xd8cbb4, speed: 12, size: 3.2, life: 1.8, up: 0.4, spread: 2.6 });
+    this.fx?.dustBurst({ x: gp.x, y: gy + 0.4, z: gp.z }, { count: 12, color: 0x4a4238, speed: 6, size: 2.6, life: 1.8, up: 0.9 });
+    this.fx?.sparkBurst({ x: gp.x, y: gy + 0.6, z: gp.z }, { count: 46, color: 0xf2e8d6, speed: 17, size: 0.55, life: 0.8, gravity: -2, up: 0.4 });
+    this.audio?.attack({ type: 'cyclone', astra: 'vayu', position: base, power: 1.2 + q * 0.3 });
+    this.audio?.ambient?.('wind', 0.85);
+    const cut = this._scatterArrows(gp.x, gp.z, r);
+    this.aoe(gp, r * 0.9, 22 + q * 10, { knock: 'wind', dir, knockMul: 2.3 + q * 0.6 });
+    this.fx?.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 1.25, 0xcfc0a6, 1.3);
+    this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.08, gp.z), r * 0.9, 0xe4d8c0, 0.6, gy + 0.08);
+    this.fx?.grade?.(0xcfc0a6, 0.2);
+    this.fx?.hitStopPulse?.(0.04);
+    this.hud?.toast?.(astra.name, res.fire ? `Gale blows out ${res.fire} fires` : (cut ? `Gale scatters ${cut} arrow${cut > 1 ? 's' : ''}` : res.wet ? 'Wind dries the wet ground' : 'Gale sweeps the field'), 1400);
   }
 
-  // ---- 4 Nagastra: snake swarm hunts, or guards if cast near you
+  // ---- 4 Nagastra: a serpent arrow flies to the mark, binds it, then the swarm crawls out there
   _naga(astra, mode, combo, q) {
     const aim = this.targetPoint();
     const p = this.player;
+    const muzzle = p.muzzle();
     const nearSelf = Math.hypot(aim.x - p.pos.x, aim.z - p.pos.z) < 5.2;
     const count = mode === 'hold' ? Math.round(10 + q * 8) : 6 + (combo - 1) * 3;
-    this.snakes.spawn(p.pos, aim, { count, guard: nearSelf });
-    const gy = terrainHeight(p.pos.x, p.pos.z);
-    this.fx.sparkBurst({ x: p.pos.x, y: gy + 0.3, z: p.pos.z }, { count: 26, color: 0x6aff8a, speed: 7, size: 0.6, life: 0.8, gravity: 8, up: 0.4, spread: 1.4 });
-    this.fx.dustBurst({ x: p.pos.x, y: gy + 0.25, z: p.pos.z }, { count: 10, color: 0x4a3a2a, speed: 4, size: 2.2, life: 1.2, up: 0.2 });
-    this.fx.groundGlow?.(p.pos.x, gy + 0.07, p.pos.z, 5, 0x54d16b, 1.2);
-    this.fx.pulseRing?.(new THREE.Vector3(p.pos.x, gy + 0.08, p.pos.z), 3.6, 0x54d16b, 0.45, gy + 0.08);
-    this.fx.grade?.(0x54d16b, 0.22);
-    this.hud?.toast?.(astra.name, nearSelf ? `${count} serpents guard you for 5 s` : `${count} serpents hunt for 5 s`, 1500);
+    const gyA = terrainHeight(aim.x, aim.z);
+    const to = nearSelf ? new THREE.Vector3(p.pos.x, p.pos.y + 0.2, p.pos.z) : new THREE.Vector3(aim.x, gyA + 0.3, aim.z);
+    const from = muzzle.clone();
+    const steps = 6, dur = 0.3;
+    this.audio?.attack({ type: 'hiss', astra: 'naga', position: from, power: 0.9 });
+    this.fx?.grade?.(0x54d16b, 0.2);
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps;
+      this.pending.push({
+        t: dur * k,
+        fn: () => {
+          const q1 = new THREE.Vector3().lerpVectors(from, to, k);
+          this.fx?.sparkBurst(q1, { count: 7, color: 0x7dff9a, speed: 2.5, size: 0.6, life: 0.5, gravity: 1, up: 0.2, spread: 0.4 });
+          if (i < steps) return;
+          const gy = terrainHeight(to.x, to.z);
+          this.snakes.spawn(new THREE.Vector3(to.x, gy, to.z), new THREE.Vector3(to.x, gy, to.z), { count, guard: nearSelf });
+          this.fx?.sparkBurst({ x: to.x, y: gy + 0.3, z: to.z }, { count: 26, color: 0x6aff8a, speed: 6, size: 0.6, life: 0.8, gravity: 8, up: 0.4, spread: 1.4 });
+          this.fx?.dustBurst({ x: to.x, y: gy + 0.25, z: to.z }, { count: 10, color: 0x4a3a2a, speed: 4, size: 2.2, life: 1.2, up: 0.2 });
+          this.fx?.groundGlow?.(to.x, gy + 0.07, to.z, 4.2, 0x54d16b, 1.2);
+          this.fx?.pulseRing?.(new THREE.Vector3(to.x, gy + 0.08, to.z), 2.8, 0x54d16b, 0.45, gy + 0.08);
+          this.audio?.attack({ type: 'impact', astra: 'naga', position: { x: to.x, y: gy + 0.3, z: to.z }, power: 0.9 });
+          const bound = nearSelf ? null : this._nearestFoe(to.x, to.z, 3.4);
+          if (bound) {
+            bound.rootT = Math.max(bound.rootT || 0, 1.2 + (mode === 'hold' ? q * 0.6 : 0));
+            this.fx?.sparkBurst({ x: bound.pos.x, y: 0.6, z: bound.pos.z }, { count: 16, color: 0x7dff9a, speed: 3, size: 0.5, life: 1.0, gravity: -1, up: 1.2 });
+            this.audio?.attack({ type: 'hiss', astra: 'naga', position: { x: bound.pos.x, y: 0.8, z: bound.pos.z }, power: 0.6 });
+            this.hud?.toast?.(astra.name, `${count} serpents — the mark is bound`, 1500);
+          } else {
+            this.hud?.toast?.(astra.name, nearSelf ? `${count} serpents guard you for 5 s` : `${count} serpents hunt for 5 s`, 1500);
+          }
+        },
+      });
+    }
   }
 
-  // ---- 5 Gandharvastra: illusion clones, speed, confusion
+  // ---- 5 Gandharvastra: illusion clones, phantom sounds, speed, confused aim
   _gandharva(astra, mode, combo, q) {
     const p = this.player;
     const count = mode === 'hold' ? 8 : 4 + (combo - 1) * 2;
@@ -591,14 +708,22 @@ export class Powers {
     this.confuseT = 4.5;
     p.fovPunch = 6;
     this.fx.sparkBurst({ x: p.pos.x, y: 1.3, z: p.pos.z }, { count: 34, color: 0xc58bff, speed: 8, size: 0.7, life: 0.9, gravity: -1, up: 0.7 });
-    this.fx.grade?.(0xc58bff, 0.3);
+    this.nature?.steamPuff(new THREE.Vector3(p.pos.x, 0.2, p.pos.z), { radius: 2.4, height: 5, life: 1.1, colors: [0xb88cff, 0xffe6ff] });
+    this.fx.grade?.(0xc58bff, 0.28);
+    // false sounds: phantom casts echo from empty ground around the field
+    for (let k = 0; k < 3; k++) {
+      const a = Math.random() * Math.PI * 2, rr = 4 + Math.random() * 8;
+      const px = p.pos.x + Math.cos(a) * rr, pz = p.pos.z + Math.sin(a) * rr;
+      this.pending.push({ t: 0.18 + k * 0.24, fn: () => this.audio?.attack({ type: 'cast', astra: 'gandharva', position: { x: px, y: 1.4, z: pz }, power: 0.45 }) });
+    }
     this.hud?.toast?.(astra.name, `${count} illusion clones — foes see many of you`, 1500);
   }
 
-  // ---- 6 Sammohanastra: 2 s freeze
+  // ---- 6 Sammohanastra: a pacifying ring that stills foes (wakes on heavy blows)
   _sammohana(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const gy = terrainHeight(gp.x, gp.z);
+    const base = new THREE.Vector3(gp.x, gy, gp.z);
     const r = mode === 'hold' ? 10 + q * 3 : 7 + combo * 1.1;
     const dur = mode === 'hold' ? 2.6 : 2.0;
     let n = 0;
@@ -608,116 +733,164 @@ export class Powers {
       if (d > r) continue;
       f.stunT = Math.max(f.stunT, dur);
       f.aiming = false;
+      f.stunWake = 30;
       this.hurt(f, 7, 'stun');
       this.fx.sparkBurst({ x: f.pos.x, y: 1.4, z: f.pos.z }, { count: 14, color: 0xffd0e6, speed: 4, size: 0.6, life: 1.1, gravity: -1.4, up: 0.9 });
       this.fx.groundGlow?.(f.pos.x, 1.6, f.pos.z, 3.2, 0xffd0e6, dur);
       n++;
     }
-    this._burst(new THREE.Vector3(gp.x, gy + 0.35, gp.z), astra, 1.0 + combo * 0.1);
-    this.nature?.shockDome(new THREE.Vector3(gp.x, gy + 0.9, gp.z), { radius: r * 0.72, life: 0.7, colors: [0xd070ff, 0xffe6ff] });
-    this.fx.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 2.1, 0xffd0e6, dur);
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + this.time;
-      this.fx.sparkBurst({ x: gp.x + Math.cos(a) * r * 0.7, y: gy + 0.5, z: gp.z + Math.sin(a) * r * 0.7 }, { count: 4, color: 0xffe6f2, speed: 2.5, size: 0.55, life: 1.4, gravity: -1, up: 1 });
+    // concentric lotus rings rolling outwards
+    this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r, 0xffc0e4, 0.9, gy + 0.09);
+    this.pending.push({ t: 0.13, fn: () => this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r * 0.72, 0xffe0f0, 0.9, gy + 0.09) });
+    this.pending.push({ t: 0.27, fn: () => this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), r * 0.45, 0xffffff, 0.8, gy + 0.09) });
+    this.nature?.dustWave(base, { radius: r * 0.8, height: 1.8, life: 1.6, colors: [0xd070ff, 0xffe6ff] });
+    this.nature?.steamPuff(base, { radius: r * 0.4, height: 3.2, life: 1.4, colors: [0xe6b8ff, 0xffffff] });
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2 + this.time;
+      this.fx.sparkBurst({ x: gp.x + Math.cos(a) * r * 0.7, y: gy + 0.5, z: gp.z + Math.sin(a) * r * 0.7 }, { count: 4, color: 0xffe6f2, speed: 2.2, size: 0.55, life: 1.6, gravity: -1.1, up: 1 });
     }
-    this.fx.grade?.(0xffd0e6, 0.26);
+    this.fx.groundGlow?.(gp.x, gy + 0.07, gp.z, r * 2.0, 0xffd0e6, dur);
+    this.audio?.attack({ type: 'impact', astra: 'sammohana', position: base, power: 0.85 });
+    this.fx.grade?.(0xffd0e6, 0.24);
     this.hud?.toast?.(astra.name, n ? `${n} foe${n > 1 ? 's' : ''} frozen for ${dur.toFixed(1)} s` : `Freezing ring: ${dur.toFixed(1)} s`, 1500);
   }
 
-  // ---- 7 Aindrastra: thunder per click, hold = big thunder at crosshair
+  // ---- 7 Aindrastra: cloud, branching bolt, chain arcs, wet ground spreads it
   _indra(astra, mode, combo, q) {
     const aim = this.getAim();
     const gy = terrainHeight(aim.x, aim.z);
     const ground = new THREE.Vector3(aim.x, gy, aim.z);
-    if (mode === 'hold') {
-      const r = 8 + q * 3;
-      this.fx.lightning([
-        new THREE.Vector3(aim.x - 5, 34, aim.z - 3), new THREE.Vector3(aim.x, 14, aim.z),
-        new THREE.Vector3(aim.x, 0.4, aim.z),
-      ], astra);
-      this.fx.lightning([new THREE.Vector3(aim.x + 6, 32, aim.z + 2), new THREE.Vector3(aim.x, 0.4, aim.z)], astra);
-      this.fx.beam(new THREE.Vector3(aim.x, 36, aim.z), new THREE.Vector3(aim.x, 0.2, aim.z), astra.color2, 1.8 + q);
-      this._burst(new THREE.Vector3(aim.x, gy + 0.5, aim.z), astra, 1.6 + q * 0.4, true);
-      this.fx.sparkBurst(ground, { count: 80, color: 0xd8e8ff, speed: 20, size: 0.7, life: 1.0, gravity: 10, up: 0.7, spread: 1.5 });
-      this.fx.dustBurst({ x: aim.x, y: gy + 0.3, z: aim.z }, { count: 24, color: 0x8a8474, speed: 9, size: 3.4, life: 2.0, up: 0.3, spread: 2 });
-      this.nature?.shockDome(new THREE.Vector3(aim.x, gy + 1.2, aim.z), { radius: r * 0.9, life: 0.8, colors: [0x6a8cff, 0xffffff] });
-      this.fx.pulseRing?.(new THREE.Vector3(aim.x, gy + 0.08, aim.z), r * 1.4, 0xbfd4ff, 0.75, gy + 0.08);
-      this.aoe(ground, r, 66 + q * 16);
-      this.destruction?.blast({ x: aim.x, y: gy, z: aim.z }, r, astra, { scale: 1.2 + q * 0.3 });
-      this.env?.setSky?.({ storm: 1, tintAmt: 0.8, tint: 0x28324e });
-      this.pending.push({ t: 0.55, fn: () => { if (!this.blackHoles.holes.length && !this.storm) this.env?.setSky?.({ storm: 0, tintAmt: 0 }); } });
-      this.fx.flash(0xdfeaff, 0.7);
-      this.fx.slowMoPulse?.(0.25, 0.45);
-      this.fx.grade?.(0xbfd4ff, 0.32, { ca: 0.45 });
-      this.fx.hitStopPulse?.(0.07);
-      this.onBigBlast?.();
-      this.hud?.toast?.(astra.name, 'MAHA THUNDER', 1500);
-      return;
+    const hold = mode === 'hold';
+    const wet = this.elements?.wetAt?.(aim.x, aim.z) > 0.45;
+    const r = hold ? 8.5 + q * 3 : 5.6 + combo * 0.5;
+    const dmg = (hold ? 62 + q * 16 : 32 + combo * 4) * (wet ? 1.35 : 1);
+    const cloudR = r * (hold ? 2.4 : 1.8);
+    const cloudY = hold ? 24 : 26;
+    this.nature?.cloudDeck(new THREE.Vector3(aim.x, 0, aim.z), { radius: cloudR, y: cloudY, life: hold ? 2.6 : 1.2, color: 0x1c2233 });
+    this.nature?.rainVeil(new THREE.Vector3(aim.x, 0, aim.z), { radius: cloudR * 0.8, height: cloudY - 1, life: hold ? 2.2 : 1.1 });
+    // bolt drops from the cloud base (no random scatter on the aimed bolt)
+    const bx = aim.x + (Math.random() - 0.5) * 1.8, bz = aim.z + (Math.random() - 0.5) * 1.8;
+    this.fx.lightning([
+      new THREE.Vector3(bx, cloudY - 1, bz),
+      new THREE.Vector3(aim.x, 12 + Math.random() * 3, aim.z),
+      new THREE.Vector3(aim.x, 0.4, aim.z),
+    ], astra);
+    if (hold) this.fx.beam(new THREE.Vector3(aim.x, 30, aim.z), new THREE.Vector3(aim.x, 0.2, aim.z), astra.color2, 1.2 + q * 0.6);
+    // chain arcs to nearby foes — wet ground widens the chain
+    let chained = 0;
+    const chainR = wet ? 7.8 : 4.8;
+    const foes = this.getEnemies().filter((e) => e && !e.dead);
+    const near = foes
+      .filter((e) => { const d = Math.hypot(e.pos.x - aim.x, e.pos.z - aim.z); return d > 0.4 && d < chainR; })
+      .sort((a, b) => Math.hypot(a.pos.x - aim.x, a.pos.z - aim.z) - Math.hypot(b.pos.x - aim.x, b.pos.z - aim.z));
+    const maxChain = wet ? 4 : 2;
+    for (let i = 0; i < Math.min(maxChain, near.length); i++) {
+      const e = near[i];
+      this.fx.lightning([new THREE.Vector3(aim.x, 0.6, aim.z), new THREE.Vector3(e.pos.x, 1.2, e.pos.z)], astra);
+      this.hurt(e, dmg * (0.55 - i * 0.08), 'lightning');
+      e.hitFlash = 1;
+      this.fx.sparkBurst(new THREE.Vector3(e.pos.x, 1.2, e.pos.z), { count: 14, color: 0xd8e8ff, speed: 9, size: 0.5, life: 0.5, gravity: 8 });
+      chained++;
     }
-    const ox = (Math.random() - 0.5) * 4, oz = (Math.random() - 0.5) * 4;
-    this.fx.lightning([new THREE.Vector3(aim.x + ox, 28, aim.z + oz), new THREE.Vector3(aim.x, 0.4, aim.z)], astra);
-    this._burst(new THREE.Vector3(aim.x, gy + 0.5, aim.z), astra, 0.85 + combo * 0.08);
-    this.nature?.shockDome(new THREE.Vector3(aim.x, gy + 0.8, aim.z), { radius: 4.2 + combo * 0.4, life: 0.55, colors: [0x6a8cff, 0xffffff] });
-    this.fx.pulseRing?.(new THREE.Vector3(aim.x, gy + 0.08, aim.z), 7 + combo, 0xbfd4ff, 0.6, gy + 0.08);
-    this.fx.groundGlow?.(aim.x, gy + 0.07, aim.z, 4.5, 0x8fb4ff, 0.9);
-    this.fx.sparkBurst(ground, { count: 34, color: 0xd8e8ff, speed: 13, size: 0.6, life: 0.7, gravity: 10, up: 0.6 });
-    this.aoe(ground, 5.5, 34 + combo * 4);
-    this.destruction?.blast({ x: aim.x, y: gy, z: aim.z }, 4.2, astra, { scale: 0.75 });
-    this.fx.flash(0xcfdfff, 0.3);
-    this.fx.grade?.(0xbfd4ff, 0.18 + combo * 0.04, { ca: 0.22 });
-    this.hud?.toast?.(astra.name, combo > 1 ? `Thunder ×${combo}` : 'Thunder falls where you look', 900);
+    this.nature?.shockDome(new THREE.Vector3(aim.x, gy + 0.8, aim.z), { radius: r * 0.7, life: 0.45, colors: [0x6a8cff, 0xffffff] });
+    this.fx.pulseRing?.(new THREE.Vector3(aim.x, gy + 0.08, aim.z), r * 1.35, 0xbfd4ff, 0.6, gy + 0.08);
+    this.fx.groundGlow?.(aim.x, gy + 0.07, aim.z, r * 1.6, 0x8fb4ff, 1.0);
+    this.fx.sparkBurst(ground, { count: hold ? 70 : 34, color: 0xd8e8ff, speed: hold ? 19 : 14, size: 0.6, life: 0.8, gravity: 10, up: 0.6 });
+    this.fx.dustBurst({ x: aim.x, y: gy + 0.3, z: aim.z }, { count: hold ? 22 : 12, color: 0x4a4a52, speed: 8, size: 3.0, life: 1.8, up: 0.3, spread: 1.6 });
+    this.aoe(ground, r, dmg, { knock: 'lightning' });
+    this.destruction?.blast({ x: aim.x, y: gy, z: aim.z }, r * 0.85, astra, { scale: hold ? 1.1 + q * 0.3 : 0.7 });
+    // thunder arrives a beat after the flash
+    this.audio?.attack({ type: 'impact', astra: 'indra', position: ground, power: hold ? 1.3 : 0.9 });
+    this.audio?.attack({ type: 'thunder', astra: 'indra', position: ground, power: hold ? 1.2 : 0.8, delay: 0.22 });
+    if (hold) {
+      this.env?.setSky?.({ storm: 1, tintAmt: 0.6, tint: 0x28324e });
+      this.pending.push({
+        t: 0.9,
+        fn: () => { if (!this.blackHoles.holes.length && !this.storm) this.env?.setSky?.({ storm: 0, tintAmt: 0 }); },
+      });
+      this.fx.flash(0xdfeaff, 0.38);
+      this.fx.slowMoPulse?.(0.22, 0.5);
+      this.fx.hitStopPulse?.(0.06);
+      this.onBigBlast?.();
+      this.hud?.toast?.(astra.name, chained ? `MAHA THUNDER · chained ×${chained + 1}` : 'MAHA THUNDER', 1500);
+    } else {
+      this.fx.flash(0xcfdfff, 0.22);
+      this.hud?.toast?.(astra.name, chained ? `Thunder chains to ${chained} more` : (wet ? 'Thunder on wet ground — it spreads!' : 'Thunder falls where you look'), 950);
+    }
+    this.fx.grade?.(0xbfd4ff, hold ? 0.26 : 0.15 + combo * 0.03, { ca: 0.3 });
+    this.player.camShake = Math.max(this.player.camShake, hold ? 1.4 : 0.7);
   }
 
-  // ---- 8 Brahmastra: black hole in the sky, then burst on the mark
+  // ---- 8 Brahmastra: void pulls, implodes, then bursts on the mark
   _brahma(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const gy = terrainHeight(gp.x, gp.z);
     const scale = mode === 'hold' ? 1.2 + q * 0.35 : 1;
-    const life = mode === 'hold' ? 1.4 + q * 0.3 : 1.15;
+    const life = mode === 'hold' ? 1.5 + q * 0.3 : 1.2;
     const radius = mode === 'hold' ? 12 + q * 3 : 10;
     const dmg = mode === 'hold' ? 82 + q * 18 : 64;
     const ground = new THREE.Vector3(gp.x, gy, gp.z);
     const sky = new THREE.Vector3(gp.x + (Math.random() - 0.5) * 3, 16 + Math.random() * 3, gp.z + (Math.random() - 0.5) * 3);
-    this.env?.setSky?.({ storm: 1, tintAmt: 0.85, tint: 0x3a2a55 });
-    // telegraph the blast area while the void charges
+    this.env?.setSky?.({ storm: 1, tintAmt: 0.7, tint: 0x3a2a55 });
     this.fx?.groundTelegraph?.(gp, radius, astra.color, life);
-    this.fx.grade?.(0xbfa8ff, 0.3);
-    this.blackHoles.open(sky, { astraId: 'brahma',
-      scale, life, color: 0xffe9b0,
-      onBurst: (h) => {
-        this._burst(new THREE.Vector3(gp.x, gy + 0.5, gp.z), astra, 1.6 + scale * 0.4, true);
-        this.fx.beam(new THREE.Vector3(gp.x, 36, gp.z), new THREE.Vector3(gp.x, 0.2, gp.z), 0xfff2cc, 1.8);
-        this.fx.sparkBurst(ground, { count: 70, color: 0xffe9b0, speed: 19, size: 0.8, life: 1.1, gravity: 8, up: 0.6, spread: 1.4 });
-        this.nature?.shockDome(new THREE.Vector3(gp.x, gy + 1.4, gp.z), { radius: radius * 0.85, life: 0.85, colors: [0x9a5cff, 0xffffff] });
-        this.aoe(ground, radius, dmg);
-        this.destruction?.blast({ x: gp.x, y: gy, z: gp.z }, radius, astra, { scale: 1.2 + scale * 0.3 });
-        // everything the void swallowed is spat back out and rains onto the ground
-        this.destruction?.debrisRain?.(gp.x, gy, gp.z, 22 + (h.eaten || 0), { power: 1.0 + scale * 0.35, radius: radius * 0.4 });
-        this.env?.react?.(gp.x, gp.z, radius * 0.85, { scorch: 0.75, flatten: 0.9, ember: 0.3 });
-        this.fx.flash(0xfff0c8, 0.45);
-        this.player.camShake = Math.max(this.player.camShake, 1.2);
-        this.fx.hitStopPulse?.(0.07);
-        this.onBigBlast?.();
+    this.fx.grade?.(0xbfa8ff, 0.24);
+    this.audio?.attack({ type: 'vortex', astra: 'brahma', position: sky, power: scale, duration: life });
+    this.blackHoles.open(sky, {
+      astraId: 'brahma', scale, life, color: 0xffe9b0,
+      onBurst: () => {
+        // implosion: pull foes inward, rings collapse, then the shockwave
+        for (const e of this.getEnemies()) {
+          if (!e || e.dead || !e.knock) continue;
+          const dx = gp.x - e.pos.x, dz = gp.z - e.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.6 && d < radius * 1.5) {
+            const push = (1 - Math.min(1, d / (radius * 1.5))) * 8 + 2;
+            e.knock.x += (dx / d) * push; e.knock.z += (dz / d) * push;
+          }
+        }
+        this.fx?.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), radius * 1.5, 0x9a5cff, 0.7, gy + 0.09);
+        this.pending.push({
+          t: 0.1,
+          fn: () => {
+            this.nature?.shockDome(new THREE.Vector3(gp.x, gy + 1.4, gp.z), { radius: radius * 0.8, life: 0.8, colors: [0x9a5cff, 0xfff0ff] });
+            this.nature?.dustWave(new THREE.Vector3(gp.x, gy + 0.02, gp.z), { radius: radius * 1.15, height: 3.4, life: 1.9, colors: [0x241c30, 0x4a3a55] });
+            this.fx.beam(new THREE.Vector3(gp.x, 36, gp.z), new THREE.Vector3(gp.x, 0.2, gp.z), 0xfff2cc, 1.1);
+            this.fx.sparkBurst(ground, { count: 70, color: 0xffe9b0, speed: 19, size: 0.8, life: 1.1, gravity: 8, up: 0.6, spread: 1.4 });
+            this.fx.pulseRing?.(new THREE.Vector3(gp.x, gy + 0.09, gp.z), radius * 1.15, 0xe6c8ff, 0.6, gy + 0.09);
+            this.aoe(ground, radius, dmg, { knock: 'void' });
+            this.destruction?.blast({ x: gp.x, y: gy, z: gp.z }, radius, astra, { scale: 1.2 + scale * 0.3 });
+            this.destruction?.debrisRain?.(gp.x, gy, gp.z, 22 + (this._bhEaten || 0), { power: 1.0 + scale * 0.35, radius: radius * 0.4 });
+            this.env?.react?.(gp.x, gp.z, radius * 0.85, { scorch: 0.75, flatten: 0.9, ember: 0.3 });
+            this.fx.flash(0xfff0c8, 0.32);
+            this.player.camShake = Math.max(this.player.camShake, 1.2);
+            this.fx.hitStopPulse?.(0.07);
+            this.onBigBlast?.();
+          },
+        });
       },
     });
-    this.fx.flash(0x6a4a9a, 0.18);
+    this.fx.flash(0x6a4a9a, 0.14);
     this.hud?.toast?.(astra.name, 'A black hole opens in the sky…', 1400);
   }
 
-  // ---- 9 Rudrastra: storm with lightning strikes
+  // ---- 9 Rudrastra: a real storm — cloud deck, rain, telegraphed strikes
   _rudra(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const n = mode === 'hold' ? 7 : 3;
     const dur = mode === 'hold' ? 2.8 : 1.7;
     const radius = mode === 'hold' ? 5.2 : 4.2;
     const dmg = mode === 'hold' ? 24 + q * 8 : 22;
-    this.storm = { astra, center: gp.clone(), strikes: n, left: n, gap: dur / n, next: 0.12, radius, spread: mode === 'hold' ? 11 : 8, dmg };
+    const spread = mode === 'hold' ? 10 : 7;
+    this.storm = { astra, center: gp.clone(), strikes: n, left: n, gap: dur / n, next: 0.12, radius, spread, dmg };
     this.stormT = dur + 0.9;
-    this.env?.setSky?.({ storm: 1, tintAmt: 0.75, tint: 0x3a4a72 });
-    this.fx.flash(0x8fa8d8, 0.15);
-    this.fx.grade?.(0xff5a3a, 0.26);
-    // storm footprint telegraph (strikes land inside this ring)
-    this.fx?.groundTelegraph?.(gp, this.storm.spread * 0.85, astra.color, dur);
+    this.env?.setSky?.({ storm: 1, tintAmt: 0.62, tint: 0x3a4a72 });
+    this.audio?.attack({ type: 'thunder', astra: 'rudra', position: gp, power: 1.1, delay: 0.1 });
+    this.audio?.ambient?.('wind', 0.8);
+    this.fx.flash(0x8fa8d8, 0.12);
+    this.fx.grade?.(0xff5a3a, 0.22);
+    this.nature?.cloudDeck(new THREE.Vector3(gp.x, 0, gp.z), { radius: spread * 1.5, y: 24, life: dur + 1.0, color: 0x1c2233 });
+    this.nature?.rainVeil(new THREE.Vector3(gp.x, 0, gp.z), { radius: spread * 1.2, height: 23, life: dur + 0.8 });
+    this.fx?.groundTelegraph?.(gp, spread * 0.9, astra.color, dur);
     this.hud?.toast?.(astra.name, mode === 'hold' ? 'Great storm: 7 strikes' : 'Storm rises: 3 strikes', 1500);
   }
 
@@ -725,42 +898,45 @@ export class Powers {
     const s = this.storm;
     if (!s) return;
     this.stormT -= dt;
-    this.env?.setSky?.({ storm: 1, tintAmt: 0.75, tint: 0x3a4a72 });
-    // wind-driven rain streaks across the storm footprint
-    if (Math.random() < dt * 30) {
-      const a = Math.random() * Math.PI * 2, rr = Math.random() * s.spread * 1.5;
-      this.fx.dustBurst({ x: s.center.x + Math.cos(a) * rr, y: 7 + Math.random() * 3, z: s.center.z + Math.sin(a) * rr }, { count: 2, color: 0x9fb4d8, speed: 0.3, size: 0.42, life: 0.55, up: 0.1, gravity: 46, spread: 0.2 });
-    }
+    this.env?.setSky?.({ storm: 1, tintAmt: 0.62, tint: 0x3a4a72 });
     s.next -= dt;
     if (s.left > 0 && s.next <= 0) {
       s.next = s.gap * (0.75 + Math.random() * 0.5);
       s.left--;
-      // prefer a living foe near the storm centre, else a random spot
-      let px = s.center.x + (Math.random() - 0.5) * 2 * s.spread;
-      let pz = s.center.z + (Math.random() - 0.5) * 2 * s.spread;
+      // pick a spot inside the storm circle, biased toward a living foe
+      let px = s.center.x + (Math.random() - 0.5) * 2 * s.spread * 0.8;
+      let pz = s.center.z + (Math.random() - 0.5) * 2 * s.spread * 0.8;
       const near = enemies.filter((e) => !e.dead && Math.hypot(e.pos.x - s.center.x, e.pos.z - s.center.z) < 16);
-      if (near.length && Math.random() < 0.7) {
+      if (near.length && Math.random() < 0.75) {
         const e = near[(Math.random() * near.length) | 0];
         px = e.pos.x + (Math.random() - 0.5) * 2.4; pz = e.pos.z + (Math.random() - 0.5) * 2.4;
       }
       const x = clamp(px, -46, 46), z = clamp(pz, -46, 46);
       const gy = terrainHeight(x, z);
       const ground = new THREE.Vector3(x, gy, z);
-      this.fx.lightning([new THREE.Vector3(x + (Math.random() - 0.5) * 6, 30, z + (Math.random() - 0.5) * 6), new THREE.Vector3(x, 0.4, z)], s.astra);
-      this.audio?.attack({ type: 'impact', astra: 'rudra', position: ground });
-      this.fx.astraBurst(ground, s.astra, { scale: 0.8, groundY: gy + 0.06 });
-      this.nature?.shockDome(new THREE.Vector3(x, gy + 0.9, z), { radius: 3.6, life: 0.5, colors: [0xff4a3a, 0xffd0b0] });
-      this.fx.sparkBurst(ground, { count: 30, color: 0xffb199, speed: 13, size: 0.6, life: 0.8, gravity: 10, up: 0.6 });
-      this.fx.dustBurst({ x, y: gy + 0.3, z }, { count: 12, color: 0x7a6e64, speed: 6, size: 2.8, life: 1.6, up: 0.3 });
-      this.aoe(ground, s.radius, s.dmg);
-      this.destruction?.blast({ x, y: gy, z }, s.radius * 0.9, s.astra, { scale: 0.7 });
-      this.fx.grade?.(0xff6a4a, 0.16, { ca: 0.18 });
-      this.fx.hitStopPulse?.(0.03);
-      this.player.camShake = Math.max(this.player.camShake, 0.55);
+      // telegraph: a warning ring appears for a beat before the strike lands
+      this.fx?.groundTelegraph?.(ground, s.radius * 0.7, 0xffb0a0, 0.3);
+      this.pending.push({
+        t: 0.28,
+        fn: () => {
+          this.fx.lightning([new THREE.Vector3(x + (Math.random() - 0.5) * 5, 24, z + (Math.random() - 0.5) * 5), new THREE.Vector3(x, 10 + Math.random() * 4, z), new THREE.Vector3(x, 0.4, z)], s.astra);
+          this.audio?.attack({ type: 'impact', astra: 'rudra', position: ground });
+          this.audio?.attack({ type: 'thunder', astra: 'rudra', position: ground, delay: 0.2 });
+          this.nature?.shockDome(new THREE.Vector3(x, gy + 0.9, z), { radius: 3.4, life: 0.45, colors: [0xff4a3a, 0xffd0b0] });
+          this.fx.sparkBurst(ground, { count: 30, color: 0xffb199, speed: 13, size: 0.6, life: 0.8, gravity: 10, up: 0.6 });
+          this.fx.dustBurst({ x, y: gy + 0.3, z }, { count: 12, color: 0x4a4238, speed: 6, size: 2.8, life: 1.6, up: 0.3 });
+          this.fx.pulseRing?.(new THREE.Vector3(x, gy + 0.08, z), s.radius * 1.1, 0xffb0a0, 0.4, gy + 0.08);
+          this.aoe(ground, s.radius, s.dmg, { knock: 'lightning' });
+          this.destruction?.blast({ x, y: gy, z }, s.radius * 0.9, s.astra, { scale: 0.7 });
+          this.fx.grade?.(0xff6a4a, 0.14, { ca: 0.18 });
+          this.fx.hitStopPulse?.(0.03);
+          this.player.camShake = Math.max(this.player.camShake, 0.55);
+        },
+      });
     }
     if (this.stormT <= 0 && s.left <= 0) {
       this.storm = null;
-      this.env?.setSky?.({ storm: 0, tintAmt: 0 });
+      this.pending.push({ t: 0.2, fn: () => { if (!this.blackHoles.holes.length) this.env?.setSky?.({ storm: 0, tintAmt: 0 }); this.audio?.ambient?.('wind', 0); } });
     }
   }
 
@@ -779,7 +955,7 @@ export class Powers {
     return this._anj;
   }
 
-  // ---- 0 Anjalika: giant six-winged flaming arrow
+  // ---- 0 Anjalika: giant six-winged flaming arrow, executes the spent
   _anjalika(astra, mode, combo, q) {
     const target = this.getAim().clone();
     const origin = this.player.muzzle();
@@ -787,14 +963,12 @@ export class Powers {
     const scale = mode === 'hold' ? 1.25 + q * 0.35 : 1;
     const g = new THREE.Group();
     const { gold, flame, flame2, dark, shaftGeo, headGeo, collarGeo } = this._anjAssets();
-    // shaft along +Z (flight direction)
     const shaft = new THREE.Mesh(shaftGeo, dark);
     shaft.rotation.x = Math.PI / 2; shaft.position.z = 0.4; g.add(shaft);
     const head = new THREE.Mesh(headGeo, gold);
     head.rotation.x = Math.PI / 2; head.position.z = 2.65; g.add(head);
     const collar = new THREE.Mesh(collarGeo, gold);
     collar.position.z = 2.0; g.add(collar);
-    // 6 wings: 3 per side, swept back and fanned out
     for (let side = -1; side <= 1; side += 2) {
       for (let k = 0; k < 3; k++) {
         const w = new THREE.Mesh(k < 2 ? this._featherGeo : this._featherGeo2, k === 1 ? flame : flame2);
@@ -805,7 +979,6 @@ export class Powers {
         w.rotation.x = -0.5 - k * 0.2;
         w.scale.setScalar(1.45 - k * 0.12);
         g.add(w);
-        // mirror pair below
         const w2 = w.clone();
         w2.position.y = -w.position.y;
         w2.rotation.x = -w.rotation.x - 0.1;
@@ -816,22 +989,35 @@ export class Powers {
     g.position.copy(origin);
     g.lookAt(target);
     this.scene.add(g);
-    // pooled light only — a new PointLight here would change the scene's light
-    // count and recompile every material's shader on each cast
     this.fx?._acquireLight?.(0xffb040, 34 * scale, 16 * scale, origin.x, origin.y + 0.4, origin.z, 0.85);
     const flightSound = this.audio?.attack({ type: 'flight', astra: 'anjalika', position: origin });
-    this.flying.push({ sound: flightSound,
-      group: g, pos: origin.clone(), dir, speed: 92, travelled: 0, range: origin.distanceTo(target) + 3,
-      target: target.clone(), astra, scale, dmg: 90 * scale + (mode === 'hold' ? 20 : 0), radius: 4.6 * scale, trailT: 0, lightT: 0,
+    // execute rule: the arrow finishes a spent foe
+    const mark = this._nearestFoe(target.x, target.z, 3.2);
+    this.flying.push({
+      sound: flightSound,
+      group: g, pos: origin.clone(), dir, speed: 92, travelled: 0,
+      range: origin.distanceTo(target) + 7, // enough to catch a moving mark
+      target: target.clone(), astra, scale,
+      dmg: 90 * scale + (mode === 'hold' ? 20 : 0), radius: 4.6 * scale,
+      trailT: 0, lightT: 0, hitSet: new Set(), mark,
     });
     this.player.camShake = Math.max(this.player.camShake, 0.9);
     this.player.fovPunch = -7;
-    this.fx.flash(0xffe0a0, 0.25);
-    this.fx.grade?.(0xffd27a, 0.34, { ca: 0.24 });
-    // supersonic launch ring at the muzzle
+    this.fx.flash(0xffe0a0, 0.22);
+    this.fx.grade?.(0xffd27a, 0.3, { ca: 0.22 });
+    this.audio?.attack({ type: 'blade', astra: 'anjalika', position: origin, power: 0.9 });
     const gy0 = terrainHeight(origin.x, origin.z);
     this.fx.pulseRing?.(new THREE.Vector3(origin.x, gy0 + 0.09, origin.z), 5.5 * scale, astra.color, 0.42, gy0 + 0.09);
-    this.hud?.toast?.(astra.name, 'The six-winged arrow roars out!', 1400);
+    this.hud?.toast?.(astra.name, mark && (mark.hp / mark.maxHp) <= 0.35 ? 'The spent foe is marked — Anjalika flies!' : 'The six-winged arrow roars out!', 1400);
+  }
+
+  /** Damage multiplier for Anjalika's execute (spent foes die). */
+  _executeScale(e) {
+    if (!e || e.dead) return 1;
+    const frac = (e.hp ?? 1) / Math.max(1, e.maxHp ?? 1);
+    if (frac <= 0.15) return 4;
+    if (frac <= 0.35) return 2.5;
+    return 1;
   }
 
   _updateFlying(dt, enemies) {
@@ -843,7 +1029,6 @@ export class Powers {
       a.group.position.copy(a.pos);
       a.sound?.move(a.pos);
       a.group.rotation.z += dt * 6;
-      // pooled light rides with the arrow (refreshed cheaply, never re-created)
       a.lightT -= dt;
       if (a.lightT <= 0) {
         a.lightT = 0.09;
@@ -855,13 +1040,16 @@ export class Powers {
         this.fx?.sparkBurst(a.pos, { count: 3, color: 0xffb040, speed: 3, size: 1.4 * a.scale, life: 0.6, gravity: -2, up: 0.3, spread: 0.4 });
         this.fx?.sparkBurst(a.pos, { count: 2, color: 0xfff0c0, speed: 5, size: 0.5, life: 0.4, gravity: 0 });
       }
-      // pierce foes along the flight path
+      // pierce: one hit per foe, no per-frame stacking
       for (const e of enemies) {
-        if (!e || e.dead) continue;
-        const d = Math.hypot(e.pos.x - a.pos.x, e.pos.z - a.pos.z);
-        if (d < 1.6 * a.scale) {
-          this.hurt(e, 28 * a.scale, 'anjalika');
+        if (!e || e.dead || a.hitSet.has(e)) continue;
+        if (Math.hypot(e.pos.x - a.pos.x, e.pos.z - a.pos.z) < 1.7 * a.scale) {
+          a.hitSet.add(e);
+          const mult = this._executeScale(e);
+          this.hurt(e, 28 * a.scale * mult, 'anjalika');
           e.hitFlash = 1;
+          this.fx?.sparkBurst(new THREE.Vector3(e.pos.x, 1.2, e.pos.z), { count: 16, color: 0xffd070, speed: 9, size: 0.6, life: 0.6, gravity: 6 });
+          if (mult > 1) this.hud?.toast?.('ANJALIKA', mult >= 4 ? 'The spent foe is ended!' : 'Execute — the foe was spent', 1200);
         }
       }
       let hit = a.travelled >= a.range;
@@ -875,28 +1063,30 @@ export class Powers {
         const ground = new THREE.Vector3(a.target.x, gy, a.target.z);
         const astra = a.astra;
         const big = a.scale > 1.05;
-        this._burst(new THREE.Vector3(a.target.x, gy + 0.6, a.target.z), astra, 1.7 + (big ? 0.5 : 0), true);
-        this.fx.beam(new THREE.Vector3(a.target.x, 40, a.target.z), new THREE.Vector3(a.target.x, 0.2, a.target.z), 0xfff2cc, big ? 2.4 : 1.8);
+        this.nature?.fireBloom(ground, { radius: a.radius * 0.85, height: big ? 11 : 8.5, life: 1.5, power: 1.1 });
+        this.fx.beam(new THREE.Vector3(a.target.x, 40, a.target.z), new THREE.Vector3(a.target.x, 0.2, a.target.z), 0xfff2cc, big ? 1.8 : 1.3);
         this.fx.sparkBurst(ground, { count: 90, color: 0xffd070, speed: 22, size: 0.85, life: 1.2, gravity: 9, up: 0.7, spread: 1.5 });
         this.fx.dustBurst({ x: a.target.x, y: gy + 0.4, z: a.target.z }, { count: 26, color: 0x6a5a48, speed: 11, size: 4, life: 2.4, up: 0.35, spread: 2.2 });
-        this.nature?.shockDome(new THREE.Vector3(a.target.x, gy + 1.4, a.target.z), { radius: a.radius * 1.0, life: 0.8, colors: [0xffb040, 0xfff6d8] });
+        this.nature?.shockDome(new THREE.Vector3(a.target.x, gy + 1.4, a.target.z), { radius: a.radius * 1.0, life: 0.7, colors: [0xffb040, 0xfff6d8] });
         this.nature?.flameColumn(new THREE.Vector3(a.target.x, gy, a.target.z), { radius: a.radius * 0.42, height: 10, life: 1.5 });
-        this.aoe(ground, a.radius, a.dmg);
+        this.fx.pulseRing?.(new THREE.Vector3(a.target.x, gy + 0.09, a.target.z), a.radius * 1.4, 0xffd070, 0.6, gy + 0.09);
+        this.audio?.attack({ type: 'impact', astra: 'anjalika', position: ground, power: big ? 1.3 : 1.0 });
+        this.aoe(ground, a.radius, a.dmg, { knock: 'light' });
         this.destruction?.blast({ x: a.target.x, y: gy, z: a.target.z }, a.radius * 1.15, astra, { scale: big ? 1.5 : 1.2 });
-        this.fx.flash(0xffe8b0, 0.5);
+        this.fx.flash(0xffe8b0, 0.42);
         this.fx.slowMoPulse?.(0.35, 0.4);
         this.player.camShake = Math.max(this.player.camShake, 1.4);
-        this.fx.grade?.(0xffc060, 0.3, { haze: 0.5 });
+        this.fx.grade?.(0xffc060, 0.28, { haze: 0.5 });
         this.fx.hitStopPulse?.(0.075);
         this.onBigBlast?.();
         a.sound?.stop();
-        this.scene.remove(a.group); // geometry + materials are shared via _anjAssets()
+        this.scene.remove(a.group);
         this.flying.splice(i, 1);
       }
     }
   }
 
-  // ---- - Pashupatastra: draw a line, release to cut
+  // ---- - Pashupatastra: draw a line, release to cut (one use per battle)
   _startDraw() {
     this.drawing = true;
     this.pashupata.begin();
@@ -912,6 +1102,7 @@ export class Powers {
       this.pashupata.clear();
       return;
     }
+    this.pashupataUsed = true;
     const astra = ASTRAS.find((a) => a.id === 'pashupata');
     this.onCast?.(astra);
     this.onCastSync?.(astra, 'draw', 1, 0, pts);
@@ -934,42 +1125,55 @@ export class Powers {
     const power = clamp(0.8 + len / 30, 0.8, 1.4);
     const enemies = this.getEnemies().filter((e) => e && !e.dead);
     const _p = new THREE.Vector3();
-    const lineDist = (x, y, z) => {
+    // arc length at each point, so the damage wave travels along the cut
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+    const WAVE_SPEED = 55; // m/s
+    const timeAt = (idx) => cum[idx] / WAVE_SPEED;
+    const nearestIdx = (x, y, z) => {
       _p.set(x, y, z);
-      let m = 1e9;
+      let m = 1e9, mi = 0;
       for (let i = 0; i < pts.length - 1; i++) {
         const d = this._segDist3(_p, pts[i], pts[i + 1]);
-        if (d < m) m = d;
+        if (d < m) { m = d; mi = i; }
       }
-      return m;
+      return [m, mi];
     };
     let cutFoes = 0, cutArrows = 0, cutSnakes = 0, cutBuildings = 0, cutGround = 0;
+    const hitRadius = 1.7;
 
-    // 1) foes: body in 3D (chest height), once each
+    // 1) foes: body in 3D (chest height), wave-delayed
     for (const e of enemies) {
-      const dmin = lineDist(e.pos.x, 1.15, e.pos.z);
-      if (dmin < 2.7) {
-        this.hurt(e, 120 * power * (1 - 0.25 * dmin / 2.7), 'pashupata');
-        e.hitFlash = 1;
-        e.stunT = Math.max(e.stunT, 0.6);
-        const bp = new THREE.Vector3(e.pos.x, 1.3, e.pos.z);
-        this.fx.sparkBurst(bp, { count: 26, color: 0xd7b3ff, speed: 10, size: 0.65, life: 0.8, gravity: 4, up: 0.6 });
-        this.fx.sparkBurst(bp, { count: 12, color: 0xfff0d8, speed: 14, size: 0.5, life: 0.5, gravity: 6 });
-        this.fx.impact?.('flesh', bp, null, { scale: 1.1 });
+      const [dmin, mi] = nearestIdx(e.pos.x, 1.15, e.pos.z);
+      if (dmin < hitRadius) {
         cutFoes++;
+        this.pending.push({
+          t: timeAt(mi),
+          fn: () => {
+            if (!e || e.dead) return;
+            this.hurt(e, 120 * power * (1 - 0.25 * dmin / hitRadius), 'pashupata');
+            e.hitFlash = 1;
+            e.stunT = Math.max(e.stunT, 0.6);
+            const bp = new THREE.Vector3(e.pos.x, 1.3, e.pos.z);
+            this.fx.sparkBurst(bp, { count: 26, color: 0xcfe0ff, speed: 10, size: 0.65, life: 0.8, gravity: 4, up: 0.6 });
+            this.fx.sparkBurst(bp, { count: 12, color: 0xfff0d8, speed: 14, size: 0.5, life: 0.5, gravity: 6 });
+            this.fx.impact?.('flesh', bp, null, { scale: 1.1 });
+            this.fx.slowMoPulse?.(0.18, 0.5);
+          },
+        });
       }
     }
 
-    // 2) flying projectiles (arrows, fire arrows, any thrown rock) are slashed out of the air
+    // 2) flying projectiles are slashed out of the air
     if (this.arrows) {
       const lists = [this.arrows.arrows || [], this.arrows.bossArrows || []];
       for (const list of lists) {
         for (const a of list) {
           if (!a || a.dead) continue;
-          if (lineDist(a.pos.x, a.pos.y, a.pos.z) < 2.3) {
+          if (nearestIdx(a.pos.x, a.pos.y, a.pos.z)[0] < 2.0) {
             if (a.kill) a.kill(); else a.dead = true;
             this.fx.sparkBurst(new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z), { count: 16, color: 0xffe0a0, speed: 8, size: 0.6, life: 0.6, gravity: 8 });
-            this.fx.sparkBurst(new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z), { count: 10, color: 0xd7b3ff, speed: 6, size: 0.55, life: 0.5, gravity: 3 });
+            this.fx.sparkBurst(new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z), { count: 10, color: 0xcfe0ff, speed: 6, size: 0.55, life: 0.5, gravity: 3 });
             cutArrows++;
           }
         }
@@ -978,7 +1182,7 @@ export class Powers {
 
     // 3) serpents on the path are cut down
     for (const s of [...this.snakes.snakes]) {
-      if (lineDist(s.pos.x, s.pos.y + 0.15, s.pos.z) < 1.7) {
+      if (nearestIdx(s.pos.x, s.pos.y + 0.15, s.pos.z)[0] < 1.5) {
         if (this.snakes.cut(s)) cutSnakes++;
       }
     }
@@ -987,48 +1191,57 @@ export class Powers {
     if (this.destruction?.frags) {
       for (const f of this.destruction.frags) {
         if (!f.active) continue;
-        if (lineDist(f.pos.x, f.pos.y, f.pos.z) < 2.2) {
+        if (nearestIdx(f.pos.x, f.pos.y, f.pos.z)[0] < 2.0) {
           f.sleeping = false;
           f.vel.y += 6; f.vel.x += (Math.random() - 0.5) * 8; f.vel.z += (Math.random() - 0.5) * 8;
         }
       }
     }
 
-    // 5) buildings on the stroke are cut apart (their blast also carves the ground)
+    // 5) buildings on the stroke are cut apart as the blade wave reaches them
     if (this.destruction) {
       for (const b of this.destruction.buildings) {
         if (b.destroyed) continue;
-        if (lineDist(b.x, b.gy + b.height * 0.45, b.z) < b.radius + 1.8) {
-          this.destruction.blast({ x: b.x, y: b.gy, z: b.z }, b.radius + 1.6, astra, { scale: 1.1 * power });
+        const [d, mi] = nearestIdx(b.x, b.gy + b.height * 0.45, b.z);
+        if (d < b.radius + 1.6) {
           cutBuildings++;
+          this.pending.push({
+            t: timeAt(mi),
+            fn: () => this.destruction.blast({ x: b.x, y: b.gy, z: b.z }, b.radius + 1.4, astra, { scale: 1.1 * power }),
+          });
         }
       }
-      // 6) the ground under the stroke is torn into craters and cracks
+      // 6) the ground under the stroke is torn into craters as the wave passes
       let acc = 0, n = 0;
       for (let i = 1; i < pts.length && n < 9; i++) {
         const prev = pts[i - 1], p = pts[i];
         const segLen = p.distanceTo(prev);
-        const groundSeg = Math.min(prev.y, p.y) < 2.4;
-        if (!groundSeg) continue;
+        if (Math.min(prev.y, p.y) >= 2.4) continue;
         acc += segLen;
         if (acc >= 2.2) {
-          acc = 0; n++;
+          acc = 0; n++; cutGround++;
           const gy = terrainHeight(p.x, p.z);
-          this.destruction.blast({ x: p.x, y: gy, z: p.z }, 3.4 * power, astra, { scale: 0.55 });
-          cutGround++;
+          const tx = p.x, tz = p.z, tt = timeAt(i);
+          this.pending.push({
+            t: tt,
+            fn: () => this.destruction.blast({ x: tx, y: gy, z: tz }, 3.4 * power, astra, { scale: 0.55 }),
+          });
         }
       }
     }
 
-    // --- cut VFX: a bright shower all along the stroke, violet ground seams
-    // and shock rings on both ends plus the middle of the cut
+    // --- wave vignette: ash-blue sparks running along the stroke with the wave
     for (let i = 0; i < pts.length; i += 2) {
       const p = pts[i];
       const v = new THREE.Vector3(p.x, p.y + 0.12, p.z);
-      this.fx.sparkBurst(v, { count: 6, color: 0xe6d0ff, speed: 5, size: 0.55, life: 0.75, gravity: 2, up: 0.3 });
-      this.fx.sparkBurst(v, { count: 3, color: 0xfff6e6, speed: 9, size: 0.4, life: 0.35, gravity: 0 });
+      this.pending.push({
+        t: timeAt(i),
+        fn: () => {
+          this.fx.sparkBurst(v, { count: 6, color: 0xcfe0ff, speed: 5, size: 0.55, life: 0.75, gravity: 2, up: 0.3 });
+          this.fx.sparkBurst(v, { count: 3, color: 0xfff6e6, speed: 9, size: 0.4, life: 0.35, gravity: 0 });
+        },
+      });
     }
-    // glowing seam where the cut passed over ground level
     let glowAcc = 0;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
@@ -1037,24 +1250,26 @@ export class Powers {
       glowAcc = 0;
       if (Math.min(a.y, b.y) < 2.6) {
         const gy2 = terrainHeight(b.x, b.z);
-        this.fx.groundGlow?.(b.x, gy2 + 0.07, b.z, 3.0 * power, 0xa070ff, 1.7);
+        const gx = b.x, gz = b.z;
+        this.pending.push({ t: timeAt(i), fn: () => this.fx.groundGlow?.(gx, gy2 + 0.07, gz, 3.0 * power, 0x8fa8ff, 1.7) });
       }
     }
     for (const end of [pts[0], pts[pts.length - 1]]) {
       const ey = Math.max(0.1, terrainHeight(end.x, end.z) + 0.08);
-      this.fx.pulseRing(new THREE.Vector3(end.x, ey, end.z), 3.4 * power, 0xd7b3ff, 0.6, ey);
+      this.fx.pulseRing(new THREE.Vector3(end.x, ey, end.z), 3.4 * power, 0xcfe0ff, 0.6, ey);
     }
     const mid = pts[(pts.length / 2) | 0];
+    this.audio?.attack({ type: 'blade', astra: 'pashupata', position: mid, power });
     this.audio?.attack({ type: 'impact', astra: 'pashupata', position: mid, power });
     const my = Math.max(0.1, terrainHeight(mid.x, mid.z) + 0.09);
-    this.fx.pulseRing(new THREE.Vector3(mid.x, my, mid.z), 6.2 * power, 0xbf94ff, 0.7, my);
+    this.pending.push({ t: timeAt((pts.length / 2) | 0), fn: () => this.fx.pulseRing(new THREE.Vector3(mid.x, my, mid.z), 6.2 * power, 0x9fb4ff, 0.7, my) });
 
-    this.fx.flash(0xfff4e2, 0.68);
-    this.fx.grade?.(0x9d6bff, 0.42, { ca: 0.4 });
-    this.fx.hitStopPulse?.(0.11);
-    this.fx.slowMoPulse?.(0.42, 0.3);
-    this.fx.shake?.(1.2);
-    this.player.camShake = Math.max(this.player.camShake, 1.6);
+    this.fx.flash(0xf4f2ea, 0.5);
+    this.fx.grade?.(0x8fa8ff, 0.36, { ca: 0.36 });
+    this.fx.hitStopPulse?.(0.1);
+    this.fx.slowMoPulse?.(0.4, 0.3);
+    this.fx.shake?.(1.1);
+    this.player.camShake = Math.max(this.player.camShake, 1.5);
     this.player.fovPunch = -6;
     this.player.addKarma?.(8);
     const parts = [];
@@ -1063,21 +1278,27 @@ export class Powers {
     if (cutSnakes) parts.push(`${cutSnakes} serpent${cutSnakes > 1 ? 's' : ''} cut`);
     if (cutBuildings) parts.push(`${cutBuildings} building${cutBuildings > 1 ? 's' : ''} split`);
     if (cutGround) parts.push('earth torn');
-    this.hud?.toast?.('PASHUPATASTRA', parts.length ? `${len.toFixed(1)} m slash · ${parts.join(' · ')}` : `The line cuts the air (${len.toFixed(1)} m)`, 1900);
+    this.hud?.toast?.('PASHUPATASTRA', parts.length ? `${len.toFixed(1)} m slash · ${parts.join(' · ')} · spent for this battle` : `The line cuts the air (${len.toFixed(1)} m) · spent for this battle`, 1900);
   }
 
-  // ---- = Brahmashira: 5 black holes, black sky, all burst on the target
+  // ---- = Brahmashira: 5 voids, black sky that fades back, all burst on the mark
   _brahmashira(astra, mode, combo, q) {
     const gp = this.targetPoint();
     const gy = terrainHeight(gp.x, gp.z);
     const target = new THREE.Vector3(gp.x, gy, gp.z);
     const power = mode === 'hold' ? 0.5 + q * 0.5 : 0;
-    this.env?.setSky?.({ dark: 1, storm: 1, tintAmt: 0.95, tint: 0x1a0a16 });
+    this.env?.setSky?.({ dark: 0.75, storm: 1, tintAmt: 0.85, tint: 0x1a0a16 });
     this.env?.setStars?.(1);
-    this.fx.flash(0x3a1a4a, 0.25);
-    this.fx.grade?.(0xc86bff, 0.42);
-    this.fx?.groundTelegraph?.(gp, 13.5, astra.color, 1.9);
+    this.fx.flash(0x3a1a4a, 0.2);
+    this.fx.grade?.(0xc86bff, 0.36);
+    this.fx?.groundTelegraph?.(gp, 13.5, astra.color, 2.0);
+    this.audio?.attack({ type: 'vortex', astra: 'brahmashira', position: { x: gp.x, y: 16, z: gp.z }, power: 1.3, duration: 2.4 });
     let left = 5;
+    const fadeSky = () => {
+      this.env?.setSky?.({ dark: 0.4, storm: 1, tintAmt: 0.5, tint: 0x2a1a2e });
+      this.pending.push({ t: 0.45, fn: () => { this.env?.setSky?.({ dark: 0.15, storm: 0.6, tintAmt: 0.25, tint: 0x3a3a4e }); this.env?.setStars?.(0); } });
+      this.pending.push({ t: 1.0, fn: () => { this.env?.setSky?.({ dark: 0, storm: 0, tintAmt: 0 }); } });
+    };
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2 + 0.4;
       const r = 7.5;
@@ -1087,7 +1308,8 @@ export class Powers {
         clamp(gp.z + Math.sin(a) * r, -60, 60),
       );
       const color = k % 2 ? 0xff8a5c : 0xc86bff;
-      this.blackHoles.open(pos, { astraId: 'brahmashira',
+      this.blackHoles.open(pos, {
+        astraId: 'brahmashira',
         scale: 0.95 + (k === 0 ? 0.35 : 0) + power * 0.25,
         life: 1.55 + k * 0.16 + power * 0.4,
         color,
@@ -1095,31 +1317,45 @@ export class Powers {
           left--;
           const off = new THREE.Vector3((Math.random() - 0.5) * 4.5, 0, (Math.random() - 0.5) * 4.5);
           const p = new THREE.Vector3(target.x + off.x, gy, target.z + off.z);
-          this._burst(new THREE.Vector3(p.x, gy + 0.5, p.z), astra, 1.35 + power * 0.3, true);
-          this.fx.sparkBurst(p, { count: 50, color, speed: 17, size: 0.8, life: 1.0, gravity: 6, up: 0.6, spread: 1.4 });
-          this.fx.dustBurst({ x: p.x, y: gy + 0.3, z: p.z }, { count: 18, color: 0x3a2a36, speed: 9, size: 3.6, life: 2.2, up: 0.4, spread: 2 });
-          this.aoe(target, 10.5, 21 + power * 8);
-          this.destruction?.blast({ x: p.x, y: gy, z: p.z }, 8.5, astra, { scale: 0.95 + power * 0.25 });
-          this.destruction?.debrisRain?.(p.x, gy, p.z, 8 + (h.eaten || 0), { power: 0.85, radius: 5 });
+          const px = p.x, pz = p.z;
+          // pull foes toward the mark with every collapsing rift
+          for (const e of this.getEnemies()) {
+            if (!e || e.dead || !e.knock) continue;
+            const dx = target.x - e.pos.x, dz = target.z - e.pos.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.6 && d < 20) { const push = 3 + k * 0.8; e.knock.x += (dx / d) * push; e.knock.z += (dz / d) * push; }
+          }
+          this.nature?.dustWave(new THREE.Vector3(px, gy + 0.02, pz), { radius: 6.5, height: 2.4, life: 1.5, colors: [0x241c30, 0x4a3a55] });
+          this.fx.sparkBurst({ x: px, y: gy + 0.5, z: pz }, { count: 48, color, speed: 17, size: 0.8, life: 1.0, gravity: 6, up: 0.6, spread: 1.4 });
+          this.fx.dustBurst({ x: px, y: gy + 0.3, z: pz }, { count: 18, color: 0x3a2a36, speed: 9, size: 3.6, life: 2.2, up: 0.4, spread: 2 });
+          this.fx.pulseRing?.(new THREE.Vector3(px, gy + 0.09, pz), 7.5, color, 0.5, gy + 0.09);
+          this.audio?.attack({ type: 'impact', astra: 'brahmashira', position: { x: px, y: gy + 0.4, z: pz }, power: 0.85 });
+          this.aoe(target, 10.5, 21 + power * 8, { knock: 'void' });
+          this.destruction?.blast({ x: px, y: gy, z: pz }, 8.5, astra, { scale: 0.95 + power * 0.25 });
+          this.destruction?.debrisRain?.(px, gy, pz, 8 + (h.eaten || 0), { power: 0.85, radius: 5 });
           this.player.camShake = Math.max(this.player.camShake, 1.1);
           if (left <= 0) {
-            // final blast on the mark
-            this.fx.beam(new THREE.Vector3(target.x, 44, target.z), new THREE.Vector3(target.x, 0.2, target.z), 0xffd0b0, 2.6);
-            this._burst(new THREE.Vector3(target.x, gy + 0.6, target.z), astra, 2.4 + power * 0.5, true);
+            // final detonation on the mark
+            this.fx.beam(new THREE.Vector3(target.x, 44, target.z), new THREE.Vector3(target.x, 0.2, target.z), 0xffd0b0, 1.8);
+            this.nature?.shockDome(new THREE.Vector3(target.x, gy + 1.6, target.z), { radius: 11 + power * 2, life: 0.9, colors: [0xc86bff, 0xffe0c8] });
+            this.nature?.dustWave(new THREE.Vector3(target.x, gy + 0.02, target.z), { radius: 16 + power * 3, height: 4.2, life: 2.4, colors: [0x241c30, 0x584a66] });
+            this.nature?.fireBloom(target, { radius: 4.5, height: 15, life: 1.8, power: 1.4, colors: [0x5a2a8a] });
             this.fx.sparkBurst(target, { count: 110, color: 0xffb080, speed: 24, size: 0.9, life: 1.3, gravity: 8, up: 0.7, spread: 1.6 });
-            this.nature?.shockDome(new THREE.Vector3(target.x, gy + 1.6, target.z), { radius: 11 + power * 2, life: 0.95, colors: [0xc86bff, 0xffe0c8] });
-            this.nature?.flameColumn(new THREE.Vector3(target.x, gy, target.z), { radius: 3.2, height: 16, life: 1.8, colors: [0xff3a2a, 0xffb060, 0xfff0d0] });
-            this.aoe(target, 13.5, 44 + power * 22);
+            this.fx.pulseRing?.(new THREE.Vector3(target.x, gy + 0.09, target.z), 18, 0xe0c8ff, 0.8, gy + 0.09);
+            this.audio?.attack({ type: 'impact', astra: 'brahmashira', position: target, power: 1.5 });
+            this.aoe(target, 13.5, 44 + power * 22, { knock: 'void' });
             this.destruction?.blast({ x: target.x, y: gy, z: target.z }, 13 + power * 3, astra, { scale: 1.4 + power * 0.3 });
             this.destruction?.debrisRain?.(target.x, gy, target.z, 34, { power: 1.35 + power * 0.3, radius: 7 });
             this.env?.react?.(target.x, target.z, 13, { scorch: 0.85, flatten: 1, ember: 0.4 });
-            this.fx.flash(0xffd8c0, 0.6);
+            this.fx.flash(0xffd8c0, 0.4);
             this.fx.slowMoPulse?.(0.45, 0.35);
-            this.env?.setStars?.(0);
+            fadeSky();
             this.fx.hitStopPulse?.(0.1);
             this.onBigBlast?.();
             this.player.camShake = Math.max(this.player.camShake, 1.7);
-            this.player.takeDamage(14);
+            // the recoil costs life but can never kill the caster
+            const cost = Math.min(14, Math.max(0, (this.player.hp ?? 0) - 5));
+            if (cost > 0) this.player.takeDamage(cost);
           }
         },
       });
@@ -1142,17 +1378,27 @@ export class Powers {
     this.hud?.toast?.(astra.name, 'The sky turns black — five voids open', 1800);
   }
 
-  /** Called every frame to tick venom on poisoned foes. */
+  /** Status ticks: venom, lingering burn, wet timer, root timer. */
   tickVenom(dt) {
     for (const f of this.getEnemies()) {
       if (!f || f.dead) continue;
       if (f.venomT > 0) {
         f.venomT -= dt;
-        this.hurt(f, f.venomDps * dt, 'venom');
+        this.hurt(f, (f.venomDps || 0) * dt, 'venom');
         if (Math.random() < dt * 5 && this.fx) {
           this.fx.sparkBurst({ x: f.pos.x, y: 1.2, z: f.pos.z }, { count: 2, color: 0x8cff6a, speed: 1.5, size: 0.4, life: 0.7, gravity: -1.5, up: 0.8 });
         }
       }
+      if (f.burnT > 0 && (f.burnDps || 0) > 0) {
+        f.burnT -= dt;
+        if ((f.wetT || 0) <= 0) {
+          this.hurt(f, f.burnDps * dt, 'burn');
+          if (Math.random() < dt * 6 && this.fx) {
+            this.fx.sparkBurst({ x: f.pos.x, y: 1.1, z: f.pos.z }, { count: 2, color: 0xff8a2a, speed: 1.4, size: 0.45, life: 0.6, gravity: -2.5, up: 0.9 });
+          }
+        }
+      }
+      if (f.wetT > 0) f.wetT -= dt;
     }
   }
 }

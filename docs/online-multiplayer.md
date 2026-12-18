@@ -49,7 +49,12 @@ Every astra cast is sent once as a compact `cast` event: astra id, gesture mode,
 combo, charge, the resolved aim point and, for the ground-centred astras, the
 caster origin (or the slash endpoints for Pashupatastra). The caster resolves its
 own damage and visuals locally. The opponent replays the cast with a dedicated
-visual-only routine (coloured bursts, lightning, black holes, flame/water/wind
+visual-only routine that now runs the same element language as the caster
+(fire bloom and meteor, water surge and crown, cyclone, cloud deck and rain,
+chain lightning, void rifts, serpent arrow, pacifying rings, blade wave, light
+arrow, illusion burst), plus the field status visuals it can derive from the
+packet. The old shared plasma burst is no longer the default for any astra.
+
 columns, telegraphs, fire/water/wind fields, terrain scorch, shared destruction
 and the spatial impact audio) at the same point, never applying damage. Snakes
 and illusion clones are spawned as passive visuals so they cannot bite on the

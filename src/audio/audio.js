@@ -19,6 +19,7 @@ export class AudioEngine {
     this.intensity = 0;
     this._musicTimer = null;
     this._drone = null;
+    this._amb = {};
     this.enabled = true;
     this.volume = 0.8; this.muted = false;
     try { const v = Number(localStorage.getItem('astra_vol')); if (localStorage.getItem('astra_vol') !== null && Number.isFinite(v)) this.volume = Math.max(0, Math.min(1, v)); this.muted = localStorage.getItem('astra_muted') === 'true'; } catch {}
@@ -129,6 +130,34 @@ export class AudioEngine {
 
   setIntensity(v) { this.intensity = Math.max(0, Math.min(1, v)); }
 
+  _makeAmb(name) {
+    const c = this.ctx;
+    const src = c.createBufferSource(); src.buffer = this.attacks.noise; src.loop = true;
+    const f = c.createBiquadFilter();
+    const g = c.createGain(); g.gain.value = 0;
+    if (name === 'fire') { f.type = 'lowpass'; f.frequency.value = 480; f.Q.value = 0.9; src.playbackRate.value = 0.7; }
+    else if (name === 'water') { f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.6; src.playbackRate.value = 1.35; }
+    else { f.type = 'bandpass'; f.frequency.value = 430; f.Q.value = 3.0; src.playbackRate.value = 0.5; }
+    src.connect(f).connect(g).connect(this.sfxGain);
+    src.start();
+    const lfo = c.createOscillator();
+    lfo.frequency.value = name === 'fire' ? 8.5 : name === 'water' ? 0.55 : 0.85;
+    const lg = c.createGain(); lg.gain.value = 0;
+    lfo.connect(lg).connect(g.gain); lfo.start();
+    return { src, f, g, lfo, lg };
+  }
+
+  /** Looping field ambience (fire roar, running water, wind howl). Level 0..1. */
+  ambient(name, level, _position) {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.attacks) return;
+    const v = this._amb[name] || (this._amb[name] = this._makeAmb(name));
+    const t = this.now;
+    const target = Math.max(0, Math.min(1, level)) * (name === 'fire' ? 0.5 : name === 'water' ? 0.34 : 0.4);
+    v.g.gain.setTargetAtTime(target, t, 0.3);
+    v.lg.gain.setTargetAtTime(target * 0.35, t, 0.3);
+    if (name === 'wind') v.f.frequency.setTargetAtTime(340 + 340 * Math.max(0, Math.min(1, level)), t, 0.4);
+  }
+
   stopMusic() {
     if (this._drone) { try { this._drone.lfo?.stop?.(this.now); } catch { /* ok */ } for (const o of this._drone.oscs) try { o.stop?.(this.now); } catch { /* ok */ } this._drone.drone?.disconnect?.(); } this._drone = null;
     this.musicGain?.gain?.setValueAtTime(0.0001, this.now);
@@ -138,9 +167,9 @@ export class AudioEngine {
   // semantic, world-positioned attack events to the new layered soundscape.
   attack(event) { return this.attacks?.play(event); }
   updateListener(camera) { this.attacks?.listener(camera); }
-  stopEffects() { this.attacks?.stop(); }
+  stopEffects() { this.attacks?.stop(); for (const k in this._amb) { try { this._amb[k].g.gain.setTargetAtTime(0, this.now, 0.05); } catch { /* ok */ } } }
   suspend() { this.stopEffects(); this.ctx?.suspend?.().catch(() => {}); }
-  dispose() { this.attacks?.dispose(); this.stopMusic(); this.ctx?.close?.().catch(() => {}); }
+  dispose() { this.attacks?.dispose(); this.stopMusic(); for (const k in this._amb) { try { this._amb[k].src.stop(); this._amb[k].lfo.stop(); } catch { /* ok */ } } this.ctx?.close?.().catch(() => {}); }
   setMuted(v) { this.muted = !!v; if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.now, 0.02); try { localStorage.setItem('astra_muted', String(this.muted)); } catch {} }
 
   // Non-attack UI, locomotion and music cues remain intentionally restrained.
@@ -150,6 +179,9 @@ export class AudioEngine {
     if (name === 'ui' || name === 'select') this.tone({ freq: name === 'ui' ? 660 : 880, d: 0.07, peak: 0.025 * gain });
     else if (name === 'step' || name === 'land' || name === 'jump' || name === 'dodge') this.noise({ dur: name === 'step' ? 0.08 : 0.18, peak: 0.09 * gain, filter: 'lowpass', freq: 700, sweepTo: 180 });
     else if (name === 'hurt' || name === 'parry' || name === 'parryReady') this.noise({ dur: 0.12, peak: 0.10 * gain, filter: 'bandpass', freq: name === 'hurt' ? 450 : 2400 });
+    else if (name === 'ignite') { this.noise({ dur: 0.5, peak: 0.10 * gain, filter: 'lowpass', freq: 300, sweepTo: 1600 }); this.noise({ when: 0.05, dur: 0.14, peak: 0.06 * gain, filter: 'bandpass', freq: 2600, q: 3 }); }
+    else if (name === 'splash') { this.noise({ dur: 0.35, peak: 0.11 * gain, filter: 'bandpass', freq: 1700, sweepTo: 500, q: 1.1 }); }
+    else if (name === 'wind') { this.noise({ dur: 0.5, peak: 0.09 * gain, filter: 'bandpass', freq: 520, sweepTo: 1300, q: 3.4 }); }
     else if (name === 'drum') { this.tone({ freq: 95, slide: 45, d: 0.16, peak: 0.12 * gain, dest: this.musicGain }); this.noise({ dur: 0.07, peak: 0.04 * gain, dest: this.musicGain }); }
     else if (name === 'victory' || name === 'defeat' || name === 'conch' || name === 'gong') {
       const notes = name === 'defeat' ? [7, 3, 0] : [0, 7, 12];

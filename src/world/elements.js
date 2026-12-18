@@ -53,13 +53,17 @@ function flameTex() {
 }
 
 export class Elements {
-  constructor(scene, { env, fx, audio, destruction, onBurn } = {}) {
+  constructor(scene, { env, fx, audio, destruction, onBurn, nature } = {}) {
     this.scene = scene;
     this.env = env;
     this.fx = fx;
     this.audio = audio;
     this.destruction = destruction;
     this.onBurn = onBurn || null;
+    this.nature = nature || null;
+    this._wetDirty = true;
+    this._flameAmbT = 0;
+    this._waterAmbT = 0;
     this.fire = new Float32Array(N * N);
     this.wet = new Float32Array(N * N);
     this.time = 0;
@@ -89,52 +93,83 @@ export class Elements {
     this.flameOuter = mkPool(0xff5a14, 0.75, 1.6, 4);
     this.flameInner = mkPool(0xffd25a, 0.95, 0.9, 5);
 
-    // pooled water puddles: planar-mirror reflection + animated ripple wobble
-    const pGeo = new THREE.CircleGeometry(1, 28);
+    // ---- water sheet: ONE terrain-following mesh driven by the wetness grid.
+    // (Previously 20 stamped discs — capped, full of holes and looking like
+    // bubble wrap. Now every wet cell shows, smooth and continuous.)
+    this.wetData = new Uint8Array(N * N);
+    this.wetTex = new THREE.DataTexture(this.wetData, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+    this.wetTex.minFilter = THREE.LinearFilter; this.wetTex.magFilter = THREE.LinearFilter;
+    this.wetTex.wrapS = this.wetTex.wrapT = THREE.ClampToEdgeWrapping;
+    this.wetTex.needsUpdate = true;
+    const pGeo = new THREE.PlaneGeometry(N * CELL, N * CELL, N - 1, N - 1);
     pGeo.rotateX(-Math.PI / 2);
-    const mirror = env?.gfx?.mirror;
-    this.puddleMat = new THREE.MeshStandardMaterial({
-      color: 0x2a5f8f, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.86,
-      emissive: 0x06182c, emissiveIntensity: 0.5, depthWrite: false,
-    });
-    const uTimeP = env?.uTime || { value: 0 };
-    this.puddleMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uMirrorMap = { value: mirror ? mirror.rt.texture : null };
-      shader.uniforms.uMirrorMatrix = { value: mirror ? mirror.textureMatrix : new THREE.Matrix4() };
-      shader.uniforms.uTime = uTimeP;
-      shader.vertexShader = 'varying vec3 vWPosP;\n' + shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\n  vWPosP = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-      );
-      let fs = 'varying vec3 vWPosP;\nuniform sampler2D uMirrorMap;\nuniform mat4 uMirrorMatrix;\nuniform float uTime;\n' +
-        'float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n' +
-        'float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y); }\n' +
-        shader.fragmentShader;
-      fs = fs.replace('#include <opaque_fragment>', /* glsl */`
-        {
-          vec4 mc = uMirrorMatrix * vec4(vWPosP, 1.0);
-          vec2 ruv = mc.xy / max(mc.w, 0.0001);
-          vec2 wob = vec2(
-            pNoise(vWPosP.xz * 4.2 + vec2(uTime * 0.85, 0.0)) - 0.5,
-            pNoise(vWPosP.zx * 4.2 - vec2(0.0, uTime * 0.7)) - 0.5);
-          ruv += wob * 0.012;
-          vec3 mr = texture2D(uMirrorMap, clamp(ruv, 0.002, 0.998)).rgb;
-          float fres = pow(1.0 - clamp(dot(normalize(cameraPosition - vWPosP), vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 2.0);
-          outgoingLight = mix(outgoingLight, mr, clamp(0.45 + 0.5 * fres, 0.0, 0.92));
-        }
-        #include <opaque_fragment>
-      `);
-      shader.fragmentShader = fs;
-    };
-    this.puddleMat.customProgramCacheKey = () => 'puddle-mirror';
-    this.puddles = [];
-    for (let i = 0; i < MAX_PUDDLE; i++) {
-      const m = new THREE.Mesh(pGeo, this.puddleMat);
-      m.visible = false;
-      m.renderOrder = 2;
-      scene.add(m);
-      this.puddles.push(m);
+    {
+      const pos = pGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        pos.setY(i, terrainHeight(x, z) + 0.055);
+      }
+      pos.needsUpdate = true;
+      pGeo.computeVertexNormals();
     }
+    const mirror = env?.gfx?.mirror;
+    const uTimeP = env?.uTime || { value: 0 };
+    this.puddleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uWet: { value: this.wetTex },
+        uMirrorMap: { value: mirror ? mirror.rt.texture : null },
+        uMirrorMatrix: { value: mirror ? mirror.textureMatrix : new THREE.Matrix4() },
+        uTime: uTimeP,
+        uReflect: { value: mirror ? 1 : 0 },
+      },
+      vertexShader: /* glsl */`
+        varying vec3 vWPosP; varying vec2 vUvW;
+        void main(){
+          vUvW = vec2(uv.x, 1.0 - uv.y); // plane uv.y runs opposite to world +z
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWPosP = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: /* glsl */`
+        uniform sampler2D uWet, uMirrorMap; uniform mat4 uMirrorMatrix; uniform float uTime, uReflect;
+        varying vec3 vWPosP; varying vec2 vUvW;
+        float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        void main(){
+          float w = texture2D(uWet, vUvW).r;
+          float wl = texture2D(uWet, vUvW - vec2(0.02, 0.0)).r;
+          float wr = texture2D(uWet, vUvW + vec2(0.02, 0.0)).r;
+          float wd = texture2D(uWet, vUvW - vec2(0.0, 0.02)).r;
+          float wu = texture2D(uWet, vUvW + vec2(0.0, 0.02)).r;
+          float edge = clamp((abs(wr - wl) + abs(wu - wd)) * 6.0, 0.0, 1.0);
+          float a = smoothstep(0.10, 0.62, w);
+          if (a < 0.01) discard;
+          float rip = pNoise(vWPosP.xz * 3.4 + vec2(uTime * 0.7, uTime * 0.35));
+          float rip2 = pNoise(vWPosP.zx * 7.0 - vec2(uTime * 0.9, 0.0));
+          float caust = pow(clamp(0.5 + 0.5 * sin(vWPosP.x * 2.3 + rip * 7.0 + uTime * 1.1) * sin(vWPosP.z * 2.1 - rip2 * 6.0 - uTime * 0.8), 0.0, 1.0), 3.0);
+          vec3 deep = vec3(0.010, 0.055, 0.14);
+          vec3 shallow = vec3(0.030, 0.15, 0.30);
+          vec3 col = mix(deep, shallow, clamp(a * 0.55 + rip * 0.35, 0.0, 1.0));
+          col += vec3(0.10, 0.26, 0.40) * caust * 0.6;
+          col += vec3(0.14, 0.30, 0.44) * pow(rip2, 3.0) * 0.3;
+          col = mix(col, vec3(0.34, 0.52, 0.66), edge * 0.7);
+          if (uReflect > 0.5) {
+            vec4 mc = uMirrorMatrix * vec4(vWPosP, 1.0);
+            vec2 ruv = mc.xy / max(mc.w, 0.0001);
+            ruv += (vec2(rip, rip2) - 0.5) * 0.016;
+            vec3 mr = texture2D(uMirrorMap, clamp(ruv, 0.002, 0.998)).rgb;
+            float fres = pow(1.0 - clamp(dot(normalize(cameraPosition - vWPosP), vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 2.0);
+            col = mix(col, mr * vec3(0.9, 0.96, 1.0), clamp(0.30 + 0.55 * fres, 0.0, 0.86) * a);
+          }
+          gl_FragColor = vec4(col, a * 0.90);
+        }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    });
+    this.puddleMat.customProgramCacheKey = () => 'puddle-sheet';
+    this.puddle = new THREE.Mesh(pGeo, this.puddleMat);
+    this.puddle.renderOrder = 2;
+    this.puddle.frustumCulled = false;
+    scene.add(this.puddle);
 
     // pooled fire light
     this.light = new THREE.PointLight(0xff7a2a, 0, 22, 2);
@@ -190,6 +225,7 @@ export class Elements {
       }
     }
     if (lit) this.env?.react?.(x, z, r, { scorch: 0.5, ember: 0.6, flatten: 0.2 });
+    if (lit && this.audio?.sfx) this.audio.sfx('ignite', { gain: 0.5 });
     return lit;
   }
 
@@ -208,9 +244,23 @@ export class Elements {
         const k = (1 - d / r) * 0.9 + 0.2;
         if (this.fire[i] > 0.05) { this.fire[i] *= Math.max(0, 1 - k * 2.2 * amount); put++; if (this.fire[i] < 0.05) this.fire[i] = 0; }
         this.wet[i] = Math.min(2.2, this.wet[i] + amount * k * 1.15);
+        if (this.wet[i] < 0.05) this.wet[i] = 0.05;
       }
     }
+    this._wetDirty = true;
     this.env?.react?.(x, z, r, { wet: 0.9, scorch: 0, ember: 0 });
+    // steam where water meets fire — the douse becomes a visible white cloud
+    if (put > 0 && this.nature) {
+      const puffs = Math.min(6, 1 + Math.floor(put / 4));
+      for (let k = 0; k < puffs; k++) {
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * r * 0.6;
+        const sx = x + Math.cos(a) * rr, sz = z + Math.sin(a) * rr;
+        this.nature.steamPuff(new THREE.Vector3(sx, terrainHeight(sx, sz) + 0.2, sz), {
+          radius: 1.4 + Math.random() * 1.6, height: 3.5 + Math.random() * 3, life: 1.5 + Math.random() * 0.8,
+        });
+      }
+    }
+    if (this.audio?.attack) this.audio.attack({ type: 'splash', astra: 'varuna', position: { x, y: terrainHeight(x, z) + 0.4, z }, power: Math.min(1.4, 0.5 + amount * 0.5) });
     return put;
   }
 
@@ -262,9 +312,9 @@ export class Elements {
     this.fire.fill(0);
     this.wet.fill(0);
     this._burnAcc.clear();
+    this._wetDirty = true;
     for (const s of this.flameOuter.arr) s.visible = false;
     for (const s of this.flameInner.arr) s.visible = false;
-    for (const p of this.puddles) p.visible = false;
     this.light.intensity = 0;
   }
 
@@ -312,6 +362,7 @@ export class Elements {
         }
       }
 
+      this._wetDirty = true;
       // collect active cells once per step
       this._list.length = 0;
       this._wetList.length = 0;
@@ -403,26 +454,26 @@ export class Elements {
       this.light.intensity = 0;
     }
 
-    // ---- visuals: puddles
-    const wl = this._wetList;
-    let pn = 0;
-    for (let k = 0; k < wl.length && pn < MAX_PUDDLE; k++) {
-      const i = wl[k];
-      const w = this.wet[i];
-      // draw only when this cell is a local high point, to avoid a wall of discs
-      if (w < 0.5 && this.wet[i + 1] > w && this.wet[i + N] > w) continue;
-      const [cx, cz] = this.cellCenter(i);
-      const m = this.puddles[pn++];
-      m.visible = true;
-      m.position.set(cx, terrainHeight(cx, cz) + 0.05, cz);
-      const s = CELL * (0.55 + 0.5 * Math.min(1, w / 1.4));
-      m.scale.set(s, 1, s);
-      // tilt the disc to follow the terrain slope so puddles sit in the ground
-      const eS = 0.6;
-      const slX = (terrainHeight(cx + eS, cz) - terrainHeight(cx - eS, cz)) / (2 * eS);
-      const slZ = (terrainHeight(cx, cz + eS) - terrainHeight(cx, cz - eS)) / (2 * eS);
-      m.rotation.set(-slZ, (i % 7) * 0.4, slX, 'YXZ');
+    // ---- visuals: water sheet — upload the wetness grid only when it changed
+    if (this._wetDirty) {
+      this._wetDirty = false;
+      for (let i = 0; i < N * N; i++) {
+        this.wetData[i] = Math.min(255, Math.round(this.wet[i] * 170));
+      }
+      this.wetTex.needsUpdate = true;
     }
-    for (let k = pn; k < MAX_PUDDLE; k++) if (this.puddles[k].visible) this.puddles[k].visible = false;
+    this.puddle.visible = this._wetList.length > 0;
+
+    // ---- ambience: fire roar while something burns, drying trickle while wet
+    if (this.audio?.ambient) {
+      this._flameAmbT -= dt;
+      if (this._flameAmbT <= 0) {
+        this._flameAmbT = 0.4;
+        const near = this._list.length ? this.cellCenter(this._list[0]) : null;
+        const level = Math.min(1, this._list.length / 26);
+        this.audio.ambient('fire', level, near ? { x: near[0], y: 1.2, z: near[1] } : null);
+        this.audio.ambient('water', Math.min(1, this._wetList.length / 40), null);
+      }
+    }
   }
 }

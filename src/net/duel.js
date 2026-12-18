@@ -277,21 +277,36 @@ export class OnlineDuel {
     const ground = p ? V(p.x, gy, p.z) : null;
     const id = astra.id;
     audio?.attack({ type: 'cast', astra: id, position: p || o, power: hold ? 1.2 : .8 });
-    const burst = (pos, scale, mandala = false) => fx.astraBurst(pos, astra, { scale, mandala, groundY: terrainHeight(pos.x, pos.z) + 0.06 });
+    // element-true remote visuals (no shared plasma burst — same language as the caster)
+    const burst = (pos, scale, kind = id) => {
+      const y = terrainHeight(pos.x, pos.z);
+      if (kind === 'varuna') { nature?.waterSurge(pos, { radius: 4.6 * scale, height: 2.4 * scale, life: 1.15, power: scale }); return; }
+      if (kind === 'vayu') { nature?.cyclone(pos, { radius: 4.4 * scale, height: 10 * scale, life: 1.5, power: scale }); return; }
+      if (kind === 'agni' || kind === 'anjalika' || kind === 'brahmashira') { nature?.fireBloom(pos, { radius: 3.2 * scale, height: 8 * scale, life: 1.4, power: scale }); return; }
+      if (kind === 'indra' || kind === 'rudra') { nature?.shockDome({ x: pos.x, y: y + 0.9, z: pos.z }, { radius: 4.4 * scale, life: 0.45, colors: [0x7a9cff, 0xffffff] }); return; }
+      if (kind === 'sammohana') { fx.pulseRing?.(V(pos.x, y + 0.09, pos.z), 7 * scale, 0xffc0e4, 0.9, y + 0.09); nature?.steamPuff(pos, { radius: 3 * scale, height: 4 * scale, life: 1.4, colors: [0xe6b8ff, 0xffffff] }); return; }
+      nature?.dustWave(pos, { radius: 4.4 * scale, height: 2.4 * scale, life: 1.5, colors: [0x241c30, 0x584a66] });
+      fx.pulseRing?.(V(pos.x, y + 0.09, pos.z), 6 * scale, 0x9a5cff, 0.6, y + 0.09);
+    };
 
     switch (id) {
       case 'agni': {
         const r = hold ? 6.5 + q * 3 : 3.2 + combo * .6;
         if (hold) {
-          fx.beam(V(p.x + 1.5, 36, p.z - 1), V(p.x, gy + .2, p.z), astra.color2, 1.6);
-          nature?.flameColumn(V(p.x, gy, p.z), { radius: 2.4 + q, height: 13 + q * 4, life: 1.9 });
-          nature?.flameColumn(V(p.x + 1.6, gy, p.z - 1.2), { radius: 1.3, height: 7, life: 1.4 });
-          nature?.shockDome(V(p.x, gy + 1.2, p.z), { radius: 5 + q * 1.5, life: .65, colors: [0xff5a1a, 0xffe6a0] });
-          burst(V(p.x, gy + .4, p.z), 1.3 + q * .5, true);
-          a.destruction?.blast({ x: p.x, y: gy, z: p.z }, r, astra, { scale: 1.1 + q * .3 });
+          fx.groundTelegraph?.(ground, r, astra.color, 1.0);
+          nature?.meteorStrike(ground, { delay: 0.85, radius: 2.4 + q * 0.9, height: 36, colors: [0xd82600, 0xffe27a] });
+          audio?.attack({ type: 'meteor', astra: 'agni', position: ground, power: 1.1 + q * 0.4 });
+          this.later(850, () => {
+            nature?.fireBloom(ground, { radius: r * 0.85, height: 12 + q * 4.5, life: 1.9, power: 1.3 + q * 0.4 });
+            nature?.shockDome(V(p.x, gy + 1.0, p.z), { radius: 5 + q * 1.5, life: .55, colors: [0xff5a1a, 0xffe6a0] });
+            fx.sparkBurst(V(p.x, gy + .3, p.z), { count: 80, color: 0xffb040, speed: 17, size: .9, life: 1.3, gravity: 5, up: .7, spread: 1.4 });
+            fx.dustBurst({ x: p.x, y: gy + .3, z: p.z }, { count: 20, color: 0x2a1e18, speed: 8, size: 3.4, life: 2.4, up: .5, spread: 1.6 });
+            a.elements?.ignite(p.x, p.z, r, 1.6 + q * .4);
+            fx.groundGlow?.(p.x, gy + .07, p.z, r * 1.8, 0xff6a1e, 3.4);
+            a.destruction?.blast({ x: p.x, y: gy, z: p.z }, r, astra, { scale: 1.1 + q * .3 });
+          });
         } else {
-          nature?.flameColumn(V(p.x, gy, p.z), { radius: r * .42, height: 4.2 + combo * 1.2, life: 1.25 });
-          burst(V(p.x, gy + .4, p.z), .75 + combo * .1);
+          nature?.fireBloom(V(p.x, gy, p.z), { radius: r * 0.9, height: 5.4 + combo * 1.7, life: 1.2 + combo * 0.15, power: 0.55 + combo * 0.18 });
         }
         fx.sparkBurst(ground, { count: hold ? 70 : 22 + combo * 8, color: 0xffb040, speed: hold ? 16 : 9, size: .8, life: 1.0, gravity: 6, up: .6 });
         fx.dustBurst({ x: p.x, y: gy + .3, z: p.z }, { count: hold ? 18 : 12, color: 0x3a2a22, speed: 7, size: 3, life: 2, up: .5 });
@@ -304,9 +319,10 @@ export class OnlineDuel {
       case 'varuna': {
         const r = hold ? 9 + q * 3 : 4.6 + combo * .8;
         a.elements?.water(p.x, p.z, r, hold ? 1.5 + q * .5 : 1 + combo * .15);
-        nature?.waterCrown(V(p.x, gy, p.z), { radius: r * (hold ? 1.15 : .95), height: hold ? 6.5 + q * 2 : 3.6 + combo * .6, life: 1.3 });
-        fx.pulseRing?.(V(p.x, gy + .07, p.z), r * (hold ? 1.4 : 1.15), 0x8fd8ff, .6, gy + .07);
-        burst(V(p.x, gy + .3, p.z), hold ? 1.25 + q * .3 : .8);
+        nature?.waterSurge(V(p.x, gy, p.z), { radius: r * 1.05, height: hold ? 3.6 + q * 1.5 : 2.3 + combo * 0.6, life: hold ? 1.45 : 1.15, power: hold ? 1.2 + q * 0.3 : 0.6 + combo * 0.2 });
+        nature?.waterCrown(V(p.x, gy, p.z), { radius: r * (hold ? 0.55 : 0.45), height: hold ? 6.2 + q * 2.2 : 2.6 + combo * 0.6, life: 1.2 });
+        fx.pulseRing?.(V(p.x, gy + .09, p.z), r * (hold ? 1.25 : 1.15), 0x8fd8ff, .6, gy + .09);
+        fx.groundGlow?.(p.x, gy + .07, p.z, r * 1.5, 0x3f8fd8, 1.4);
         fx.sparkBurst({ x: p.x, y: gy + .5, z: p.z }, { count: hold ? 70 : 24 + combo * 8, color: 0x8fd8ff, speed: hold ? 16 : 9, size: .65, life: 1, gravity: 10, up: .8, spread: 1.4 });
         fx.dustBurst({ x: p.x, y: gy + .3, z: p.z }, { count: hold ? 26 : 12, color: 0xa8d8f0, speed: 6, size: 2.8, life: 1.6, up: .4 });
         fx.grade?.(0x5fb0ff, hold ? .28 : .18);
@@ -317,24 +333,38 @@ export class OnlineDuel {
         const quench = hold || combo >= 3;
         const r = quench ? 10 + q * 4 : 9;
         a.elements?.wind(p.x, p.z, r, quench ? 'quench' : 'stoke', quench ? 1.4 + q * .8 : 1 + combo * .3);
-        nature?.windFunnel(V(p.x, gy, p.z), { radius: quench ? 6.5 + q * 2 : 4.2 + combo * .5, height: quench ? 15 + q * 4 : 8 + combo, life: quench ? 1.7 : 1.3, twist: 2.8, funnel: quench ? .55 : .4 });
+        nature?.cyclone(V(p.x, gy, p.z), { radius: quench ? r * 0.55 : 4.2 + combo * 0.5, height: quench ? 15 + q * 4 : 9 + combo * 1.6, life: quench ? 1.8 : 1.4, power: quench ? 1.2 + q * 0.4 : 0.7 + combo * 0.2 });
         fx.dustBurst({ x: p.x, y: gy + .5, z: p.z }, { count: quench ? 30 : 16, color: 0xdfeee6, speed: quench ? 13 : 8, size: 2.8, life: 1.5, up: .4, spread: 2 });
         fx.sparkBurst({ x: p.x, y: gy + .6, z: p.z }, { count: quench ? 44 : 22, color: 0xffffff, speed: quench ? 18 : 12, size: .55, life: .8, gravity: -1, up: .4 });
-        fx.groundGlow?.(p.x, gy + .07, p.z, r * 1.25, 0xbfe6d9, 1.3);
-        fx.pulseRing?.(V(p.x, gy + .08, p.z), 5.4, 0xcfeede, .45, gy + .08);
-        fx.grade?.(0xbfe6d9, quench ? .24 : .14);
+        fx.groundGlow?.(p.x, gy + .07, p.z, r * 1.2, 0xcfc0a6, 1.3);
+        fx.pulseRing?.(V(p.x, gy + .08, p.z), quench ? r * 0.85 : 5.4, 0xd8cbb4, .45, gy + .08);
+        fx.grade?.(0xcfc0a6, quench ? .2 : .12);
+        audio?.attack({ type: 'cyclone', astra: 'vayu', position: ground, power: quench ? 1.2 + q * .3 : 0.7 + combo * .15 });
         if (quench) fx.flash(0xdff4ee, .12);
         break;
       }
       case 'naga': {
-        const origin = o || p;
+        const from = o || p;
         const count = hold ? Math.round(10 + q * 8) : 6 + (combo - 1) * 3;
         const target = p || o;
-        a.snakes.spawn(origin, target, { count, guard: !!p && Math.hypot(p.x - origin.x, p.z - origin.z) < 5.2, passive: true });
-        const og = terrainHeight(origin.x, origin.z);
-        fx.sparkBurst({ x: origin.x, y: og + .3, z: origin.z }, { count: 26, color: 0x6aff8a, speed: 7, size: .6, life: .8, gravity: 8, up: .4, spread: 1.4 });
-        fx.pulseRing?.(V(origin.x, og + .08, origin.z), 3.6, 0x54d16b, .45, og + .08);
-        fx.grade?.(0x54d16b, .22);
+        const dist = from.distanceTo(target);
+        const nSteps = 6;
+        audio?.attack({ type: 'hiss', astra: 'naga', position: from, power: 0.9 });
+        for (let i = 1; i <= nSteps; i++) {
+          const k = i / nSteps;
+          this.later(Math.round(300 * k), () => {
+            const q1 = from.clone().lerp(target, k);
+            fx.sparkBurst(q1, { count: 6, color: 0x7dff9a, speed: 2.5, size: .6, life: .5, gravity: 1, up: .2, spread: .4 });
+            if (i < nSteps) return;
+            const og = terrainHeight(target.x, target.z);
+            a.snakes.spawn(V(target.x, og, target.z), V(target.x, og, target.z), { count, guard: dist < 5.2, passive: true });
+            fx.sparkBurst({ x: target.x, y: og + .3, z: target.z }, { count: 26, color: 0x6aff8a, speed: 6, size: .6, life: .8, gravity: 8, up: .4, spread: 1.4 });
+            fx.groundGlow?.(target.x, og + .07, target.z, 4.2, 0x54d16b, 1.2);
+            fx.pulseRing?.(V(target.x, og + .08, target.z), 2.8, 0x54d16b, .45, og + .08);
+            audio?.attack({ type: 'impact', astra: 'naga', position: { x: target.x, y: og + .3, z: target.z }, power: 0.9 });
+          });
+        }
+        fx.grade?.(0x54d16b, .2);
         break;
       }
       case 'gandharva': {
@@ -342,14 +372,22 @@ export class OnlineDuel {
         const count = hold ? 8 : 4 + (combo - 1) * 2;
         a.illusions.spawn(origin, count, [], true);
         fx.sparkBurst({ x: origin.x, y: 1.3, z: origin.z }, { count: 34, color: 0xc58bff, speed: 8, size: .7, life: .9, gravity: -1, up: .7 });
-        fx.grade?.(0xc58bff, .3);
+        nature?.steamPuff(V(origin.x, terrainHeight(origin.x, origin.z) + 0.2, origin.z), { radius: 2.4, height: 5, life: 1.1, colors: [0xb88cff, 0xffe6ff] });
+        fx.grade?.(0xc58bff, .28);
+        for (let k = 0; k < 3; k++) {
+          const ang = Math.random() * Math.PI * 2, rr = 4 + Math.random() * 8;
+          const px = origin.x + Math.cos(ang) * rr, pz = origin.z + Math.sin(ang) * rr;
+          this.later(180 + k * 240, () => audio?.attack({ type: 'cast', astra: 'gandharva', position: { x: px, y: 1.4, z: pz }, power: 0.45 }));
+        }
         break;
       }
       case 'sammohana': {
         const r = hold ? 10 + q * 3 : 7 + combo * 1.1;
         burst(V(p.x, gy + .35, p.z), 1.0 + combo * .1);
-        nature?.shockDome(V(p.x, gy + .9, p.z), { radius: r * .72, life: .7, colors: [0xd070ff, 0xffe6ff] });
-        fx.groundGlow?.(p.x, gy + .07, p.z, r * 2.1, 0xffd0e6, hold ? 2.6 : 2.0);
+        fx.pulseRing?.(V(p.x, gy + .09, p.z), r, 0xffc0e4, .9, gy + .09);
+        this.later(130, () => fx.pulseRing?.(V(p.x, gy + .09, p.z), r * 0.72, 0xffe0f0, .9, gy + .09));
+        nature?.dustWave(V(p.x, gy, p.z), { radius: r * 0.8, height: 1.8, life: 1.6, colors: [0xd070ff, 0xffe6ff] });
+        fx.groundGlow?.(p.x, gy + .07, p.z, r * 2.0, 0xffd0e6, hold ? 2.6 : 2.0);
         for (let k = 0; k < 8; k++) {
           const ang = (k / 8) * Math.PI * 2;
           fx.sparkBurst({ x: p.x + Math.cos(ang) * r * .7, y: gy + .5, z: p.z + Math.sin(ang) * r * .7 }, { count: 4, color: 0xffe6f2, speed: 2.5, size: .55, life: 1.4, gravity: -1, up: 1 });
@@ -358,23 +396,23 @@ export class OnlineDuel {
         break;
       }
       case 'indra': {
+        const r = hold ? 8.5 + q * 3 : 5.6 + combo * 0.5;
+        const cloudR = r * (hold ? 2.4 : 1.8), cloudY = hold ? 24 : 26;
+        nature?.cloudDeck(V(p.x, 0, p.z), { radius: cloudR, y: cloudY, life: hold ? 2.6 : 1.2, color: 0x1c2233 });
+        nature?.rainVeil(V(p.x, 0, p.z), { radius: cloudR * 0.8, height: cloudY - 1, life: hold ? 2.2 : 1.1 });
+        fx.lightning([V(p.x + (Math.random() - .5) * 1.8, cloudY - 1, p.z + (Math.random() - .5) * 1.8), V(p.x, 12 + Math.random() * 3, p.z), V(p.x, .4, p.z)], astra);
         if (hold) {
-          const r = 8 + q * 3;
-          fx.lightning([V(p.x - 5, 34, p.z - 3), V(p.x, 14, p.z), V(p.x, .4, p.z)], astra);
-          fx.lightning([V(p.x + 6, 32, p.z + 2), V(p.x, .4, p.z)], astra);
-          fx.beam(V(p.x, 36, p.z), V(p.x, .2, p.z), astra.color2, 1.8 + q);
-          burst(V(p.x, gy + .5, p.z), 1.6 + q * .4, true);
-          nature?.shockDome(V(p.x, gy + 1.2, p.z), { radius: r * .9, life: .8, colors: [0x6a8cff, 0xffffff] });
-          fx.pulseRing?.(V(p.x, gy + .08, p.z), r * 1.4, 0xbfd4ff, .75, gy + .08);
-          a.destruction?.blast({ x: p.x, y: gy, z: p.z }, r, astra, { scale: 1.2 + q * .3 });
-          fx.flash(0xdfeaff, .7); fx.grade?.(0xbfd4ff, .32, { ca: .45 });
+          fx.beam(V(p.x, 30, p.z), V(p.x, .2, p.z), astra.color2, 1.2 + q * 0.6);
+          a.destruction?.blast({ x: p.x, y: gy, z: p.z }, r * 0.85, astra, { scale: 1.1 + q * .3 });
+          fx.flash(0xdfeaff, .38); fx.grade?.(0xbfd4ff, .26, { ca: .3 });
         } else {
-          fx.lightning([V(p.x + (Math.random() - .5) * 4, 28, p.z + (Math.random() - .5) * 4), V(p.x, .4, p.z)], astra);
-          burst(V(p.x, gy + .5, p.z), .85 + combo * .08);
-          nature?.shockDome(V(p.x, gy + .8, p.z), { radius: 4.2 + combo * .4, life: .55, colors: [0x6a8cff, 0xffffff] });
-          fx.pulseRing?.(V(p.x, gy + .08, p.z), 7 + combo, 0xbfd4ff, .6, gy + .08);
-          fx.flash(0xcfdfff, .3); fx.grade?.(0xbfd4ff, .18 + combo * .04, { ca: .22 });
+          a.destruction?.blast({ x: p.x, y: gy, z: p.z }, r * 0.85, astra, { scale: .7 });
+          fx.flash(0xcfdfff, .22); fx.grade?.(0xbfd4ff, .15 + combo * .03, { ca: .22 });
         }
+        nature?.shockDome(V(p.x, gy + .8, p.z), { radius: r * 0.7, life: .45, colors: [0x6a8cff, 0xffffff] });
+        fx.pulseRing?.(V(p.x, gy + .08, p.z), r * 1.35, 0xbfd4ff, .6, gy + .08);
+        audio?.attack({ type: 'impact', astra: 'indra', position: ground, power: hold ? 1.3 : 0.9 });
+        audio?.attack({ type: 'thunder', astra: 'indra', position: ground, power: hold ? 1.2 : 0.8, delay: 0.22 });
         fx.sparkBurst(ground, { count: hold ? 80 : 34, color: 0xd8e8ff, speed: hold ? 20 : 13, size: .7, life: .8, gravity: 10, up: .6, spread: 1.5 });
         fx.dustBurst({ x: p.x, y: gy + .3, z: p.z }, { count: hold ? 24 : 10, color: 0x8a8474, speed: 8, size: 3.2, life: 1.8, up: .3, spread: 2 });
         break;
@@ -384,7 +422,7 @@ export class OnlineDuel {
         const many = id === 'brahmashira';
         const scale = hold ? 1.2 + q * .35 : 1;
         const radius = many ? 13.5 : (hold ? 12 + q * 3 : 10);
-        a.env?.setSky?.({ dark: many ? 1 : 0, storm: 1, tintAmt: .85, tint: many ? 0x1a0a16 : 0x3a2a55 });
+        a.env?.setSky?.({ dark: many ? 0.75 : 0, storm: 1, tintAmt: many ? .85 : .7, tint: many ? 0x1a0a16 : 0x3a2a55 });
         if (many) a.env?.setStars?.(1);
         fx.flash(many ? 0x3a1a4a : 0x6a4a9a, .22);
         fx.grade?.(many ? 0xc86bff : 0xbfa8ff, .3);
@@ -409,15 +447,16 @@ export class OnlineDuel {
               left--;
               const off = many ? V((Math.random() - .5) * 4.5, 0, (Math.random() - .5) * 4.5) : V(0, 0, 0);
               const bp = V(clamp(p.x + off.x, -46, 46), terrainHeight(clamp(p.x + off.x, -46, 46), clamp(p.z + off.z, -46, 46)), clamp(p.z + off.z, -46, 46));
-              burst(V(bp.x, bp.y + .5, bp.z), many ? 1.35 : 1.6 + scale * .4, true);
+              burst(V(bp.x, bp.y + .5, bp.z), many ? 1.35 : 1.6 + scale * .4, id);
               fx.sparkBurst(bp, { count: many ? 50 : 70, color, speed: 17, size: .8, life: 1.0, gravity: 6, up: .6, spread: 1.4 });
               fx.dustBurst({ x: bp.x, y: bp.y + .3, z: bp.z }, { count: 18, color: 0x3a2a36, speed: 8, size: 3.4, life: 2.1, up: .4, spread: 2 });
               nature?.shockDome(V(bp.x, bp.y + 1.3, bp.z), { radius: many ? 8 : radius * .8, life: .8, colors: [0xc86bff, 0xffe0c8] });
               a.destruction?.blast({ x: bp.x, y: bp.y, z: bp.z }, many ? 8.5 : radius * .8, astra, { scale: .95 + scale * .25 });
               a.env?.react?.(bp.x, bp.z, radius * .7, { scorch: .75, flatten: .9, ember: .3 });
               if (left <= 0) {
-                fx.beam(V(p.x, 42, p.z), V(p.x, .2, p.z), 0xfff2cc, many ? 2.6 : 1.8);
-                burst(V(p.x, gy + .6, p.z), many ? 2.4 + (hold ? q * .5 : 0) : 1.6 + scale * .4, true);
+                fx.beam(V(p.x, 42, p.z), V(p.x, .2, p.z), 0xfff2cc, many ? 1.8 : 1.2);
+                burst(V(p.x, gy + .6, p.z), many ? 2.4 + (hold ? q * .5 : 0) : 1.6 + scale * .4, id);
+                if (many) nature?.fireBloom(ground, { radius: 4.5, height: 15, life: 1.8, power: 1.4, colors: [0x5a2a8a] });
                 fx.sparkBurst(ground, { count: many ? 110 : 70, color: 0xffd0b0, speed: 22, size: .9, life: 1.2, gravity: 8, up: .7, spread: 1.6 });
                 nature?.shockDome(V(p.x, gy + 1.5, p.z), { radius: many ? 11 : radius * .85, life: .9, colors: [0xc86bff, 0xffe0c8] });
                 if (many) nature?.flameColumn(V(p.x, gy, p.z), { radius: 3.2, height: 16, life: 1.8, colors: [0xff3a2a, 0xffb060, 0xfff0d0] });
@@ -442,22 +481,29 @@ export class OnlineDuel {
         const dur = hold ? 2.8 : 1.7;
         const radius = hold ? 5.2 : 4.2;
         const spread = hold ? 11 : 8;
-        a.env?.setSky?.({ storm: 1, tintAmt: .75, tint: 0x3a4a72 });
-        fx.flash(0x8fa8d8, .15); fx.grade?.(0xff5a3a, .26);
-        fx.groundTelegraph?.(ground, spread * .85, astra.color, dur);
+        a.env?.setSky?.({ storm: 1, tintAmt: .62, tint: 0x3a4a72 });
+        fx.flash(0x8fa8d8, .12); fx.grade?.(0xff5a3a, .22);
+        fx.groundTelegraph?.(ground, spread * .9, astra.color, dur);
+        nature?.cloudDeck(V(p.x, 0, p.z), { radius: spread * 1.5, y: 24, life: dur + 1.0, color: 0x1c2233 });
+        nature?.rainVeil(V(p.x, 0, p.z), { radius: spread * 1.2, height: 23, life: dur + 0.8 });
+        audio?.attack({ type: 'thunder', astra: 'rudra', position: ground, power: 1.1, delay: 0.1 });
         for (let k = 0; k < n; k++) {
           this.later(120 + k * (dur / n) * 1000, () => {
-            const x = clamp(p.x + (Math.random() - .5) * 2 * spread, -46, 46);
-            const z = clamp(p.z + (Math.random() - .5) * 2 * spread, -46, 46);
+            const x = clamp(p.x + (Math.random() - .5) * 2 * spread * 0.8, -46, 46);
+            const z = clamp(p.z + (Math.random() - .5) * 2 * spread * 0.8, -46, 46);
             const y = terrainHeight(x, z);
-            fx.lightning([V(x + (Math.random() - .5) * 6, 30, z + (Math.random() - .5) * 6), V(x, .4, z)], astra);
-            fx.astraBurst(V(x, y, z), astra, { scale: .8, groundY: y + .06 });
-            nature?.shockDome(V(x, y + .9, z), { radius: 3.6, life: .5, colors: [0xff4a3a, 0xffd0b0] });
+            fx.groundTelegraph?.(V(x, y, z), radius * 0.6, 0xffb0a0, 0.3);
+            this.later(280, () => {
+            fx.lightning([V(x + (Math.random() - .5) * 5, 24, z + (Math.random() - .5) * 5), V(x, 0.4, z)], astra);
+            nature?.shockDome(V(x, y + .9, z), { radius: 3.4, life: .45, colors: [0xff4a3a, 0xffd0b0] });
+            fx.pulseRing?.(V(x, y + .08, z), radius * 1.1, 0xffb0a0, .4, y + .08);
+            audio?.attack({ type: 'thunder', astra: 'rudra', position: V(x, y, z), delay: 0.2 });
             fx.sparkBurst(V(x, y, z), { count: 30, color: 0xffb199, speed: 13, size: .6, life: .8, gravity: 10, up: .6 });
             fx.dustBurst({ x, y: y + .3, z }, { count: 12, color: 0x7a6e64, speed: 6, size: 2.8, life: 1.6, up: .3 });
-            fx.grade?.(0xff6a4a, .16, { ca: .18 });
+            fx.grade?.(0xff6a4a, .14, { ca: .18 });
             audio?.attack({ type: 'impact', astra: 'rudra', position: V(x, y, z) });
             if (k === n - 1) this.later(700, () => a.env?.setSky?.({ storm: 0, tintAmt: 0 }));
+            });
           });
         }
         break;
@@ -469,8 +515,8 @@ export class OnlineDuel {
         fx.beam(origin, V(p.x, gy + .6, p.z), 0xffb040, .8);
         fx.flash(0xffe0a0, .22);
         this.later(Math.max(60, dist / 92 * 1000), () => {
-          burst(V(p.x, gy + .6, p.z), 1.7, true);
-          fx.beam(V(p.x, 40, p.z), V(p.x, .2, p.z), 0xfff2cc, 2.2);
+          nature?.fireBloom(ground, { radius: 3.9, height: 9.5, life: 1.5, power: 1.1 });
+          fx.beam(V(p.x, 40, p.z), V(p.x, .2, p.z), 0xfff2cc, 1.5);
           fx.sparkBurst(ground, { count: 90, color: 0xffd070, speed: 22, size: .85, life: 1.2, gravity: 9, up: .7, spread: 1.5 });
           fx.dustBurst({ x: p.x, y: gy + .4, z: p.z }, { count: 26, color: 0x6a5a48, speed: 11, size: 4, life: 2.4, up: .35, spread: 2.2 });
           nature?.shockDome(V(p.x, gy + 1.4, p.z), { radius: 4.6, life: .8, colors: [0xffb040, 0xfff6d8] });
