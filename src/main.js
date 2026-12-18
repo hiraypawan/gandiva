@@ -258,7 +258,7 @@ function frame(now) {
   gameTime += simDt;
 
   if (fighting) {
-    acc = Math.min(acc + simDt, FIXED * 5); // never spiral after a slow frame
+    acc = Math.min(acc + simDt, FIXED * 3); // cap catch-up: 5 steps caused spiral hitches on phones
     // Edge-triggered input (T / Escape / Q / number keys) must be seen only
     // once per frame even when several fixed sub-steps run.
     let firstStep = true;
@@ -293,7 +293,10 @@ function frame(now) {
   else { _altDraw = !_altDraw; doDraw = _altDraw; }
   if (doDraw) { gfx.render(scene, gfx.camera, gameTime, rawDt); framesDrawn++; }
   updateStats(rawDt);
-  if ((++_inv.frame % 20) === 0) checkInvariants();
+  // Scene-wide light/program traversal is a debug aid only: running it every
+  // 20 frames caused periodic hitches on phones for no gameplay benefit.
+  _inv.frame++;
+  if (statsOn && (_inv.frame % 20) === 0) checkInvariants();
   if ((_inv.frame % 60) === 1) updateRotHint();
 
   // One-time shader warmup: a hidden group holding every lazily built effect

@@ -173,12 +173,42 @@ cross-client destructible environments (rubble and grass history are simulated
 per client from the same cast points and may differ slightly). No speculative
 gameplay balancing or unrelated art changes were made.
 
+## Long-distance lag pass
+
+- **Remote pose interpolation**: snapshots are buffered and the opponent is
+  rendered slightly in the past. The delay adapts to measured RTT and arrival
+  jitter (60-260 ms) instead of lerping straight to the newest packet, which
+  removed the stutter/jitter of a long-distance link. On a gap of under ~180 ms
+  the last velocity is extrapolated (speed clamped) rather than freezing.
+- **Pose anti-teleport relaxed**: the per-sample allowance now scales with the
+  packet gap (max 3.5 m, ~34 m/s), so a dodge or astra knockback is no longer
+  mistaken for a teleport and dropped. True jumps are still rejected and a
+  >500 ms gap still resyncs.
+- **RTT readout**: the existing 1 s heartbeat now carries a sequence number and
+  is answered, giving a smoothed round-trip estimate; the status bar shows
+  `Connected · astra duel · N ms` (throttled, only when it changes by >12 ms).
+- **Fewer packets**: the host sends health only when it changed plus a 1 s
+  safety resend instead of 15 Hz, cutting mobile-radio wake-ups while keeping
+  hits and regen responsive.
+- **Front-end cost**: HUD player bars, cooldown fills, lock hint, target hint
+  and roster chips are all dirty-checked before touching the DOM; roster
+  updates are throttled to ~11 Hz and buff chips to 10 Hz; the arena reuses one
+  fighter-context object; the debug invariant traversal only runs with `?stats=1`.
+- **Frame pacing**: fixed-step catch-up is capped at 3 steps, and the adaptive
+  quality controller drops two tiers at once and sheds resolution faster when
+  the smoothed frame time is below ~28 fps. Nothing about the visual presets
+  themselves was reduced.
+
 ## Validation status
 
-`npm test` (8 dependency-light node:test assertions) and `npm run build` pass.
+`npm test` (18 dependency-light node:test assertions, including snapshot
+interpolation, knockback acceptance, ping/pong RTT and the Brahmashira hold
+replay) and `npm run build` pass.
 The online module was additionally exercised with two simulated peers over a
 fake transport: handshake, pose exchange, all twelve astra replays (click and
 hold), host/guest damage authority, health sync, match end, rematch, pause and
-disconnect. No real browser, WebRTC session or mobile device has run the game
-yet; audio remains untested by ear. Follow the two-window/device and solo
+disconnect. Headless Chrome runs verified the HUD/roster
+dirty-check savings (hud.player 1.1 -> 0.4 ms/s, arena+hud roster 1.8 -> 0.15 ms/s)
+and the desktop/mobile layouts; no real WebRTC session between two devices or
+physical phone has been measured, and audio remains untested by ear. Follow the two-window/device and solo
 regression checklist in README before relying on it.

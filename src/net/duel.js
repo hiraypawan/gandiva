@@ -40,6 +40,12 @@ export class OnlineDuel {
     this.pendingDamage = 0;
     this.lastSeen = performance.now(); this.lastPoseAt = 0;
     this.timers = new Set();
+    // long-distance smoothing: snapshots are interpolated a little in the past
+    this.poseBuf = [];
+    this.interpDelay = 90;
+    this.rtt = 0;
+    this._poseJitter = 0;
+    this._pingSeq = 0; this._pingAt = 0; this._pingShown = 0;
     this.remoteTarget = new THREE.Vector3(); this.remotePrevious = new THREE.Vector3();
     this.onClosed = null;
   }
@@ -72,7 +78,9 @@ export class OnlineDuel {
     this.heartbeat = setInterval(() => {
       if (this.closed) return;
       if (this.peer) {
-        this.send({ t: 'ping' });
+        this._pingSeq++;
+        this._pingAt = performance.now();
+        this.send({ t: 'ping', k: this._pingSeq });
         if (performance.now() - this.lastSeen > 20000) this.disconnect('Opponent disconnected (timeout).');
       }
     }, 1000);
@@ -108,7 +116,14 @@ export class OnlineDuel {
     if (m.t === 'start' && this.role === 1 && !this.started && m.r === 1) { this.round = 1; this.begin(); return; }
     if (m.t === 'rematch') { this.onRematch(); return; }
     if (!this.started) return;
-    if (m.t === 'ping') return;
+    if (m.t === 'ping') { if (Number.isFinite(m.k)) this.send({ t: 'pong', k: m.k }); return; }
+    if (m.t === 'pong') {
+      if (m.k === this._pingSeq && this._pingAt) {
+        const r = Math.max(0, performance.now() - this._pingAt);
+        this.rtt = this.rtt ? this.rtt * 0.7 + r * 0.3 : r;
+      }
+      return;
+    }
     if (m.t === 'pause') {
       this.remotePaused = !!m.value;
       if (this.remotePaused) {
@@ -138,6 +153,8 @@ export class OnlineDuel {
     this.rematchLocal = this.rematchRemote = false;
     this.hp = [100, 100]; this.healthKey = ''; this.pendingDamage = 0;
     this.remoteHitAge = 99;
+    this.poseBuf = []; this.targetPose = null; this.lastPoseAt = 0; this._healthKeep = 1.0;
+    this.interpDelay = 90; this._poseJitter = 0;
     this.tick = 0;
     a.introT = 0; a.peaceful = false;
     const remote = a.enemies[0];
@@ -187,15 +204,90 @@ export class OnlineDuel {
   receivePose(p, peer) {
     if (!this.started || peer !== this.peer || !validPose(p)) return;
     const now = performance.now();
-    const gap = now - (this.lastPoseAt || now - 67);
+    const hadLast = !!this.lastPoseAt;
+    const gap = now - (this.lastPoseAt || now - 66.7);
     if (gap < 25) return;
     const old = this.targetPose;
     const moved = old ? Math.hypot(p[0] - old[0], p[2] - old[2]) : 0;
     // A long gap is a resync, not a teleport hack: take the pose as-is instead of
     // rejecting every later sample (which used to freeze the remote for good).
-    if (old && gap < RESYNC_GAP_MS && moved > Math.min(MAX_POSE_JUMP, gap / 1000 * 20 + .5)) return;
+    // The per-sample allowance covers dodges and astra knockback (~30 m/s) so a
+    // real dodge is never mistaken for a teleport and dropped.
+    const allow = Math.min(MAX_POSE_JUMP, Math.max(3.5, gap / 1000 * 34 + 1.0));
+    if (old && gap < RESYNC_GAP_MS && moved > allow) return;
+    // arrival jitter estimate (ignore resync gaps)
+    if (hadLast && gap < RESYNC_GAP_MS) {
+      this._poseJitter = this._poseJitter * 0.85 + Math.abs(gap - 66.7) * 0.15;
+    } else {
+      this._poseJitter = 0;
+    }
     this.lastPoseAt = now; this.lastSeen = now;
     this.targetPose = p;
+    const buf = this.poseBuf || (this.poseBuf = []);
+    buf.push({ t: now, p: p.slice() });
+    if (buf.length > 26) buf.shift();
+  }
+
+  /** Interpolate the opponent slightly in the past (adaptive to RTT and packet
+   *  jitter) so long-distance matches glide instead of stuttering packet by
+   *  packet; on a brief gap the last velocity is extrapolated (capped). */
+  _updateRemotePose(dt) {
+    const buf = this.poseBuf;
+    if (!buf || !buf.length) return;
+    const remote = this.remote;
+    if (!remote) return;
+    const now = performance.now();
+    // desired buffer: a fraction of RTT + jitter compensation, 60..260 ms
+    const want = Math.min(260, Math.max(60, 45 + this.rtt * 0.25 + this._poseJitter * 1.6));
+    this.interpDelay += (want - this.interpDelay) * Math.min(1, dt * 1.2);
+    const rt = now - this.interpDelay;
+    const n = buf.length;
+    let a, b = null;
+    if (n === 1 || rt <= buf[0].t) { a = buf[0]; b = n > 1 ? buf[1] : null; }
+    else if (rt >= buf[n - 1].t) { a = buf[n - 1]; b = null; }
+    else {
+      a = buf[n - 2]; b = buf[n - 1];
+      for (let i = n - 1; i > 0; i--) {
+        if (buf[i - 1].t <= rt) { a = buf[i - 1]; b = buf[i]; break; }
+      }
+    }
+    let x, y, z, yaw, aim, flags;
+    if (b) {
+      const span = Math.max(1, b.t - a.t);
+      const k = Math.min(1, Math.max(0, (rt - a.t) / span));
+      x = a.p[0] + (b.p[0] - a.p[0]) * k;
+      y = a.p[1] + (b.p[1] - a.p[1]) * k;
+      z = a.p[2] + (b.p[2] - a.p[2]) * k;
+      let dy = b.p[3] - a.p[3];
+      if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
+      yaw = a.p[3] + dy * k;
+      aim = a.p[5] + (b.p[5] - a.p[5]) * k;
+      flags = k < 0.5 ? a.p[6] : b.p[6];
+    } else {
+      // extrapolate the latest segment briefly (max 180 ms, speed clamped)
+      const prev = n > 1 ? buf[n - 2] : a;
+      const dtp = Math.max(1, a.t - prev.t) / 1000;
+      const ex = Math.min(0.18, Math.max(0, (rt - a.t) / 1000));
+      let vx = (a.p[0] - prev.p[0]) / dtp, vz = (a.p[2] - prev.p[2]) / dtp;
+      const sp = Math.hypot(vx, vz);
+      if (sp > 14) { const k = 14 / sp; vx *= k; vz *= k; }
+      x = a.p[0] + (Number.isFinite(vx) ? vx * ex : 0);
+      y = a.p[1];
+      z = a.p[2] + (Number.isFinite(vz) ? vz * ex : 0);
+      yaw = a.p[3]; aim = a.p[5]; flags = a.p[6];
+    }
+    x = clamp(x, -46, 46); z = clamp(z, -46, 46); y = clamp(y, 0.12, 40);
+    this.remotePrevious.copy(remote.pos);
+    this.remoteTarget.set(x, y - 1.7, z);
+    remote.pos.copy(this.remoteTarget);
+    remote.vel.copy(remote.pos).sub(this.remotePrevious).multiplyScalar(1 / Math.max(.001, dt));
+    remote.yaw = yaw + Math.PI;
+    remote.aiming = aim > 0;
+    remote.aimPose = aim > 0 ? 1 : 0;
+    remote.aimDraw = aim;
+    remote.update?.(dt, {});
+    // prune snapshots older than the interpolation window
+    while (buf.length > 2 && buf[0].t < rt - 600) buf.shift();
   }
 
   // ------------------------------------------------------------ damage authority
@@ -582,18 +674,8 @@ export class OnlineDuel {
     a.powers.update(dt, view, a.time);
     a.powers.tickVenom(dt);
     a._updateHoming();
-    const target = this.targetPose;
-    if (target) {
-      this.remotePrevious.copy(this.remote.pos);
-      this.remoteTarget.set(target[0], target[1] - 1.7, target[2]);
-      this.remote.pos.lerp(this.remoteTarget, 1 - Math.exp(-18 * dt));
-      this.remote.vel.copy(this.remote.pos).sub(this.remotePrevious).multiplyScalar(1 / Math.max(.001, dt));
-      this.remote.yaw = target[3] + Math.PI;
-      this.remote.aiming = target[5] > 0;
-      this.remote.aimPose = this.remote.aiming ? 1 : 0;
-      this.remote.aimDraw = target[5];
-      this.remote.update(dt, {});
-    }
+    // snapshot interpolation (tolerates long-distance jitter and packet loss)
+    if (this.targetPose) this._updateRemotePose(dt);
     a.arrows.update(dt);
     a._updateTargetHint?.();
     if (this.role === 0) {
@@ -610,12 +692,30 @@ export class OnlineDuel {
     }
     a.hud.updatePlayer(p);
     a._updateRoster();
+    // live latency readout (2 s throttle, only when it changed enough to matter)
+    this._pingShown = (this._pingShown || 0) + dt;
+    if (this._pingShown > 2 && this.rtt > 0) {
+      this._pingShown = 0;
+      const ms = Math.round(this.rtt);
+      if (Math.abs(ms - (this._lastPingMs || 0)) > 12) {
+        this._lastPingMs = ms;
+        this.status(this.remotePaused ? 'Opponent paused. Resume when both players are ready.' : `Connected · astra duel · ${ms} ms`);
+      }
+    }
     this.tick += dt;
     if (this.tick >= RATE) {
       this.tick %= RATE;
       if (this.peer) this.pose.send(this.localPose(), { target: this.peer }).catch(() => {});
-      if (this.role === 0) { this.healthKey = this.hp.join(','); this.send({ t: 'health', hp: this.roundHp() }); }
-      else if (this.pendingDamage > 0) { this.send({ t: 'hit', d: r2(this.pendingDamage) }); this.pendingDamage = 0; }
+      if (this.role === 0) {
+        // Only send health when it changed (hits / regen) plus a 1 s safety
+        // resend — 15 Hz health packets were pure mobile-radio wake-up cost.
+        const key = this.hp.join(',');
+        this._healthKeep = (this._healthKeep ?? 1.0) - RATE;
+        if (key !== this.healthKey || this._healthKeep <= 0) {
+          this.healthKey = key; this._healthKeep = 1.0;
+          this.send({ t: 'health', hp: this.roundHp() });
+        }
+      } else if (this.pendingDamage > 0) { this.send({ t: 'hit', d: r2(this.pendingDamage) }); this.pendingDamage = 0; }
     }
   }
 

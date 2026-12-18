@@ -29,7 +29,7 @@ const QUALITY_PRESETS = {
     // 1.4 MP cap), FXAA instead of MSAA, leaner mirror/bloom/shadow cadence
     maxDpr: 2.0, samples: 0, gtao: false,
     mirror: true, mirrorScale: 0.28, mirrorMaxW: 360, mirrorEvery: 3,
-    shadowEvery: 2, bloomScale: 0.42, initialScale: 0.9, minScale: 0.6,
+    shadowEvery: 2, bloomScale: 0.42, initialScale: 0.9, minScale: 0.55,
   },
   medium: {
     maxDpr: 1.25, samples: 2, gtao: false,
@@ -806,21 +806,22 @@ export class Renderer {
     // average lands at or above 60. If the PC is far off the budget (below
     // ~40 fps), cut harder and skip the cool-down so the next second is smooth.
     const rough = this._perfEma > 25.0;
+    const severe = this._perfEma > 36.0; // under ~28 fps: act immediately
     if (this._perfEma > 18.0) {
       // Clarity first: shed features (GTAO, mirror rate, bloom size, shadow
       // rate) before touching the render resolution. Resolution only steps
       // down once the tier is at its cheapest and never below the tier floor.
       if (this._qualityTier < 3) {
-        this._setQualityTier(this._qualityTier + 1);
-        this._scaleCooldown = rough ? 180 : 900;
+        this._setQualityTier(Math.min(3, this._qualityTier + (severe ? 2 : 1)));
+        this._scaleCooldown = severe ? 100 : rough ? 180 : 900;
         this._goodChecks = 0;
         this._tierUpChecks = 0;
       } else if (this.renderScale > this.minRenderScale + 0.001) {
-        const k = rough ? Math.min(0.08, 0.05 + (this._perfEma - 16.0) / 90) : Math.min(0.08, 0.03 + (this._perfEma - 16.0) / 120);
+        const k = severe ? 0.15 : rough ? Math.min(0.1, 0.05 + (this._perfEma - 16.0) / 90) : Math.min(0.08, 0.03 + (this._perfEma - 16.0) / 120);
         const next = Math.max(this.minRenderScale, Math.round((this.renderScale - k) * 25) / 25);
         if (next < this.renderScale) {
           this.setRenderScale(next);
-          this._scaleCooldown = rough ? 90 : 300;
+          this._scaleCooldown = severe ? 60 : rough ? 90 : 300;
           this._goodChecks = 0;
           this._tierUpChecks = 0;
         }

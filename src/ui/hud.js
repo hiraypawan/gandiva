@@ -302,6 +302,8 @@ const css = `
   .set-q button.on { background: linear-gradient(#e0a23a, #a86a1c); color: #1b1006; border-color: #ffe2a0; }
 `;
 
+const CD_FULL = { agni: 0.9, varuna: 1.2, vayu: 0.8, naga: 2.5, gandharva: 3.0, sammohana: 2.5, indra: 0.7, brahma: 3.0, rudra: 4.0, anjalika: 2.0, pashupata: 0, brahmashira: 8.0 };
+
 function injectCSS() {
   const style = document.createElement('style');
   style.textContent = css;
@@ -399,7 +401,7 @@ export class HUD {
       el.querySelector('span').textContent = m.name;
       el.querySelector('em').textContent = '0%';
       col.appendChild(el);
-      return { el, pct: el.querySelector('em'), fill: el.querySelector('.cb i'), cs: el.querySelector('.cs') };
+      return { el, pct: el.querySelector('em'), fill: el.querySelector('.cb i'), cs: el.querySelector('.cs'), _k: -1, _pct: '', _dead: null, _st: null };
     });
   }
 
@@ -415,10 +417,14 @@ export class HUD {
       const c = cols[i];
       if (!c) return;
       const k = Math.max(0, Math.min(1, m.hp / m.maxHp));
-      c.fill.style.transform = `scaleX(${k})`;
-      c.pct.textContent = m.dead ? 'DOWN' : Math.round(k * 100) + '%';
-      c.el.classList.toggle('dead', !!m.dead);
-      if (c.cs) c.cs.textContent = m.dead ? '' : (m.st || '');
+      // dirty-checked DOM writes: unchanged chips cost nothing (mobile layout win)
+      if (Math.abs(k - c._k) > 0.004) { c._k = k; c.fill.style.transform = `scaleX(${k})`; }
+      const pct = m.dead ? 'DOWN' : Math.round(k * 100) + '%';
+      if (pct !== c._pct) { c._pct = pct; c.pct.textContent = pct; }
+      const dead = !!m.dead;
+      if (dead !== c._dead) { c._dead = dead; c.el.classList.toggle('dead', dead); }
+      const st = dead ? '' : (m.st || '');
+      if (st !== c._st) { c._st = st; if (c.cs) c.cs.textContent = st; }
     });
     apply(this.rosterCols.left, data.allies);
     apply(this.rosterCols.right, data.enemies);
@@ -453,36 +459,57 @@ export class HUD {
   }
 
   updatePlayer(p) {
-    const hp = p.hp / p.maxHp;
-    this.hpFill.style.transform = `scaleX(${hp})`;
-    this.hpGhost.style.transform = `scaleX(${hp})`;
-    this.karmaFill.style.transform = `scaleX(${p.karma / p.maxKarma})`;
+    // Dirty-checked DOM writes. This runs every frame (and every fixed step),
+    // so writing 8 styles unconditionally caused constant style recalc on mobile.
+    const c = this._pc || (this._pc = {
+      hp: -1, karma: -1, comboShow: null, combo: -1, comboT: -1,
+      focusShow: null, focusV: -1, ring: '', charge: -1,
+    });
+    const hp = Math.max(0, Math.min(1, p.hp / p.maxHp));
+    if (Math.abs(hp - c.hp) > 0.002) {
+      c.hp = hp;
+      this.hpFill.style.transform = `scaleX(${hp})`;
+      this.hpGhost.style.transform = `scaleX(${hp})`;
+    }
+    const karma = Math.max(0, Math.min(1, p.karma / (p.maxKarma || 100)));
+    if (Math.abs(karma - c.karma) > 0.004) { c.karma = karma; this.karmaFill.style.transform = `scaleX(${karma})`; }
 
     const combo = p.karma;
-    if (combo > 1) {
-      this.comboEl.classList.add('show');
-      this.comboN.textContent = Math.round(combo);
-      this.comboTime.style.transform = `scaleX(${Math.min(1, p.comboTimer / 2.5)})`;
-    } else {
-      this.comboEl.classList.remove('show');
-    }
+    const showCombo = combo > 1;
+    if (showCombo !== c.comboShow) { c.comboShow = showCombo; this.comboEl.classList.toggle('show', showCombo); }
+    if (showCombo) {
+      const n = Math.round(combo);
+      if (n !== c.combo) { c.combo = n; this.comboN.textContent = n; }
+      const ct = Math.min(1, (p.comboTimer || 0) / 2.5);
+      if (Math.abs(ct - c.comboT) > 0.01) { c.comboT = ct; this.comboTime.style.transform = `scaleX(${ct})`; }
+    } else { c.combo = -1; c.comboT = -1; }
 
-    this.focus.classList.toggle('show', p.focused || (p.charge || 0) > 0.02);
-    this.focusFill.style.transform = `scaleX(${Math.max(p.focusMeter / 100, p.charge || 0)})`;
-    this.cross.style.setProperty('--ring-scale', (1 + (p.charge || 0) * 0.6).toFixed(2));
-    this.guideBar.style.transform = `scaleX(${Math.max(0, Math.min(1, p.charge || 0))})`;
+    const charge = Math.max(0, Math.min(1, p.charge || 0));
+    const showFocus = !!(p.focused || charge > 0.02);
+    if (showFocus !== c.focusShow) { c.focusShow = showFocus; this.focus.classList.toggle('show', showFocus); }
+    const fv = Math.max(0, Math.min(1, Math.max((p.focusMeter || 0) / 100, charge)));
+    if (Math.abs(fv - c.focusV) > 0.01) { c.focusV = fv; this.focusFill.style.transform = `scaleX(${fv})`; }
+    const ring = (1 + charge * 0.6).toFixed(2);
+    if (ring !== c.ring) { c.ring = ring; this.cross.style.setProperty('--ring-scale', ring); }
+    if (Math.abs(charge - c.charge) > 0.01) { c.charge = charge; this.guideBar.style.transform = `scaleX(${charge})`; }
   }
 
   /** Slot recovery fill: map of astra id -> seconds remaining. */
   setCooldowns(map) {
-    const full = { agni: 0.9, varuna: 1.2, vayu: 0.8, naga: 2.5, gandharva: 3.0, sammohana: 2.5, indra: 0.7, brahma: 3.0, rudra: 4.0, anjalika: 2.0, pashupata: 0, brahmashira: 8.0 };
+    const cache = this._cdCache || (this._cdCache = {});
     for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];
       const a = ASTRAS[i];
       const rem = map[a.id] || 0;
-      slot.el.classList.toggle('cool', rem > 0.03);
-      slot.el.style.setProperty('--cd', Math.min(1, rem / (full[a.id] || 1)).toFixed(3));
-      if (a.id === 'pashupata') slot.el.classList.toggle('spent', !(rem > 0.03) && this._pashupataSpent === true);
+      const c = cache[a.id] || (cache[a.id] = { cool: null, cd: '', spent: null });
+      const cool = rem > 0.03;
+      if (cool !== c.cool) { c.cool = cool; slot.el.classList.toggle('cool', cool); }
+      const cd = Math.min(1, rem / (CD_FULL[a.id] || 1)).toFixed(2);
+      if (cd !== c.cd) { c.cd = cd; slot.el.style.setProperty('--cd', cd); }
+      if (a.id === 'pashupata') {
+        const spent = !cool && this._pashupataSpent === true;
+        if (spent !== c.spent) { c.spent = spent; slot.el.classList.toggle('spent', spent); }
+      }
     }
   }
 
@@ -514,10 +541,20 @@ export class HUD {
     this.guideEl.classList.add('show');
   }
 
-  setOnTarget(v) { this.cross.classList.toggle('on-target', v); }
+  setOnTarget(v) {
+    v = !!v;
+    if (v === this._onTargetShown) return;
+    this._onTargetShown = v;
+    this.cross.classList.toggle('on-target', v);
+  }
 
   /** "Click to capture mouse" hint when pointer lock is missing during a fight. */
-  setLockHint(v) { this.lockHint.classList.toggle('show', !!v); }
+  setLockHint(v) {
+    v = !!v;
+    if (v === this._lockHintOn) return;
+    this._lockHintOn = v;
+    this.lockHint.classList.toggle('show', v);
+  }
 
   dispose() { clearTimeout(this.toastTimer); for (const t of this._fireTimers || []) clearTimeout(t); this.root.remove(); }
 

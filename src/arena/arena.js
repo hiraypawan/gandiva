@@ -242,7 +242,7 @@ export class Arena {
       ? 'Drag to look · stick to move · STRIKE tap / hold · tap an astra slot to arm it'
       : `${cfg.label} · last team standing wins · T: practice / fight`, 2400);
     if (this.peaceful && !this.online) this.hud.toast('PRACTICE MODE', 'Foes follow and aim, but they do not shoot. Press T to turn the fight on.', 2500);
-    this._updateRoster();
+    this._updateRoster(true);
     // An online match starts from a network callback, where browsers refuse
     // pointer lock; the canvas click grabs it instead.
     if (!this.online?.starting) this.canvasLock?.();
@@ -430,16 +430,16 @@ export class Arena {
     this.powers.update(dt, input, this.time);
     this.powers.tickVenom(dt);
 
-    // --- fighters (illusions confuse them: slower shots)
-    const ctx = {
+    // --- fighters (illusions confuse them: slower shots) — reuse one ctx object
+    const ctx = this._fightCtx || (this._fightCtx = {
       combatants: this.combatants,
       spawnArrow: (opts) => arrows.spawn(opts),
       fx,
-      peaceful: this.peaceful,
-      fireScale: (this.fireScale ?? 1) * (this.powers.confuseT > 0 ? 1.75 : 1),
-      aimError: this.powers.confuseT > 0 ? 0.45 : 0,
-      fireAt: (x, z) => this.elements.fireAt(x, z),
-    };
+      peaceful: false, fireScale: 1, aimError: 0, fireAt: (x, z) => this.elements.fireAt(x, z),
+    });
+    ctx.peaceful = this.peaceful;
+    ctx.fireScale = (this.fireScale ?? 1) * (this.powers.confuseT > 0 ? 1.75 : 1);
+    ctx.aimError = this.powers.confuseT > 0 ? 0.45 : 0;
     // fire burns the player too in a real fight (practice mode stays safe)
     if (!this.peaceful && !player.dead) {
       const fire = this.elements.fireAt(player.pos.x, player.pos.z);
@@ -450,12 +450,19 @@ export class Arena {
         audio.sfx('hurt', { gain: 0.5 });
       }
     }
-    // player buff / status chips (speed, confusion, soak)
-    this.hud.setBuffs?.([
-      ...(this.powers.speedT > 0 ? [{ k: 'spd', t: `HASTE ${this.powers.speedT.toFixed(1)}s`, cls: 'good' }] : []),
-      ...(this.powers.confuseT > 0 ? [{ k: 'cnf', t: `ILLUSION ${this.powers.confuseT.toFixed(1)}s`, cls: 'good' }] : []),
-      ...(this.powers.cooldowns ? Object.keys(this.powers.cooldowns).slice(0, 3).map((id) => ({ k: id, t: `${id.toUpperCase()} ${this.powers.cooldowns[id].toFixed(1)}s`, cls: 'bad' })) : []),
-    ]);
+    // player buff / status chips (speed, confusion, cooldowns) — 10 Hz
+    this._buffT = (this._buffT || 0) - dt;
+    if (this._buffT <= 0) {
+      this._buffT = 0.1;
+      const buffs = [];
+      if (this.powers.speedT > 0) buffs.push({ k: 'spd', t: `HASTE ${this.powers.speedT.toFixed(1)}s`, cls: 'good' });
+      if (this.powers.confuseT > 0) buffs.push({ k: 'cnf', t: `ILLUSION ${this.powers.confuseT.toFixed(1)}s`, cls: 'good' });
+      if (this.powers.cooldowns) {
+        const ids = Object.keys(this.powers.cooldowns);
+        for (let i = 0; i < ids.length && i < 3; i++) buffs.push({ k: ids[i], t: `${ids[i].toUpperCase()} ${this.powers.cooldowns[ids[i]].toFixed(1)}s`, cls: 'bad' });
+      }
+      this.hud.setBuffs?.(buffs);
+    }
     for (const f of this.fighters) f.update(dt, ctx);
 
     this._updateHoming();
@@ -522,7 +529,11 @@ export class Arena {
     }
   }
 
-  _updateRoster() {
+  _updateRoster(force = false) {
+    // Throttle roster rebuilds: 60 Hz DOM updates were a major mobile cost.
+    const now = performance.now();
+    if (!force && now - (this._rosterAt || 0) < 90) return;
+    this._rosterAt = now;
     const pf = this.playerAs;
     const data = {
       mode: `${this.mode} · ${MODES[this.mode].label}`,

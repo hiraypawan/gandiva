@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { OnlineDuel, validPose } from '../src/net/duel.js';
 
 const pose = [0, 1.7, 14, 0, .02, 0, 0];
@@ -164,4 +165,43 @@ test('remote Brahmashira hold replays 1 full + 4 light rifts with sound', () => 
   assert.ok(opened.every((o) => o.astraId === 'brahmashira'));
   const cast = calls.find((c) => c.type === 'cast');
   assert.ok(cast && cast.astra === 'brahmashira' && cast.power === 1.2, 'remote hold cast sound is sent');
+});
+
+test('knockback and dodge steps are not mistaken for teleports', () => {
+  const { duel } = online(0);
+  duel.receivePose(pose, 'p');
+  duel.lastPoseAt = performance.now() - 70;
+  duel.receivePose([2.2, 1.7, 14, 0, .02, 0, 0], 'p'); // 2.2 m in 70 ms (dodge / knockback)
+  assert.equal(duel.targetPose[0], 2.2);
+  duel.receivePose([30, 1.7, -30, 0, 0, 0, 0], 'p');
+  assert.equal(duel.targetPose[0], 2.2); // a real teleport is still rejected
+});
+
+test('remote pose interpolation smooths jitter and extrapolates briefly', () => {
+  const { duel } = online(0);
+  duel.remote = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, aiming: false, aimPose: 0, aimDraw: 0, update() {} };
+  const now = performance.now();
+  duel.interpDelay = 50;
+  duel.poseBuf = [
+    { t: now - 150, p: [0, 1.7, 0, 0, 0, 0, 0] },
+    { t: now + 50, p: [10, 1.7, 0, 0.5, 0, 1, 0] },
+  ];
+  duel._updateRemotePose(1 / 60);
+  assert.ok(Math.abs(duel.remote.pos.x - 5) < 0.8, `midpoint interpolation (got ${duel.remote.pos.x})`);
+  assert.ok(Math.abs(duel.remote.aimDraw - 0.5) < 0.15, 'aim/charge is interpolated too');
+  // extrapolation from two recent snapshots (capped to 180 ms)
+  duel.poseBuf = [
+    { t: now - 220, p: [0, 1.7, 0, 0, 0, 0, 0] },
+    { t: now - 120, p: [1, 1.7, 0, 0, 0, 0, 0] },
+  ];
+  duel.interpDelay = 10;
+  duel._updateRemotePose(1 / 60);
+  assert.ok(duel.remote.pos.x > 1.2 && duel.remote.pos.x < 3.5, `brief extrapolation (got ${duel.remote.pos.x})`);
+});
+
+test('ping/pong updates the round trip estimate', () => {
+  const { duel } = online(0);
+  duel._pingSeq = 4; duel._pingAt = performance.now() - 90;
+  duel.receive({ t: 'pong', v: 2, r: 1, k: 4 }, 'p');
+  assert.ok(duel.rtt > 60 && duel.rtt < 200, `rtt ${duel.rtt}`);
 });
