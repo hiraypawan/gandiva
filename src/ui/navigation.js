@@ -59,7 +59,7 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
   const setStatus = text => { status.textContent = text; status.hidden = !text; const p = screens.container.querySelector('[data-status]'); if (p) p.textContent = text; };
   const previousMenu = screens.onMenu;
   screens.onMenu = () => { generation++; setStatus(''); closeMenu(); previousMenu?.(); };
-  async function lobby(initial = '', message = '') {
+  async function lobby(initial = '', message = '', autostart = false) {
     a.toTitle(); const token = ++generation; status.hidden = true;
     screens.state = 'online';
     const screen = screens._screen(`<section class="online-panel"><h1 style="font-size:32px">ONLINE ASTRA DUEL</h1><p>Two players, direct WebRTC. All twelve astras, the gada and the field are live. Pick an astra with 1–= and cast with left mouse; first warrior to fall loses.</p><button data-host>HOST A ROOM</button><label>Room code<input data-code maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8-letter room code"></label><button data-join>JOIN ROOM</button><p data-status role="status">Host a room or enter an invitation code.</p><label data-share hidden>Share this join link<input data-link readonly aria-label="Join link"><button data-copy>COPY LINK</button></label><p>Strict NAT/mobile networks may need TURN and can fail to connect. Try Wi-Fi or another network. Keep both tabs visible.</p><button data-back>BACK TO MAIN MENU</button></section>`);
@@ -89,13 +89,23 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
         await duel.connect(code, host);
       } catch (err) {
         if (token !== generation) return;
-        a.online?.leave(); a.online = null; setStatus('Could not connect to signaling. Check the network and try again.');
+        const unreachable = err?.message === 'signaling-unreachable';
+        a.online?.leave(); a.online = null;
+        setStatus(unreachable
+          ? 'No signaling relay could be reached (Nostr / MQTT / BitTorrent all blocked). Try another network or Wi-Fi, then host again.'
+          : 'Could not connect to signaling. Check the network and try again.');
         hostButton.disabled = joinButton.disabled = false;
         console.warn('[online] connection failed', err?.name || 'error');
       }
     };
     hostButton.onclick = () => connect(true); joinButton.onclick = () => connect(false);
     codeInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); connect(false); } };
+    codeInput.oninput = () => { const up = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (up !== codeInput.value) codeInput.value = up; };
+    // opened from an invitation link (?room=CODE): join on its own after a beat
+    if (autostart && /^[A-HJ-NP-Z2-9]{8}$/.test(initial)) {
+      setStatus(`Joining room ${initial}…`);
+      setTimeout(() => { if (token === generation) connect(false); }, 600);
+    }
   }
   const previousStart = screens.onStart;
   screens.onStart = mode => { generation++; setStatus(''); closeMenu(); previousStart?.(mode); };
@@ -118,7 +128,7 @@ export function installNavigation({ arena: a, screens, input, audio, exit }) {
     if (!a.online && screens.state !== 'online') status.hidden = true;
   };
   const requested = new URLSearchParams(location.search).get('room');
-  if (requested) lobby(requested.toUpperCase());
+  if (requested) lobby(requested.toUpperCase(), '', true);
   return {
     update,
     dispose() { generation++; document.removeEventListener('pointerdown', onDown, true); nav.remove(); status.remove(); style.remove(); },

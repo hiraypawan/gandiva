@@ -178,9 +178,9 @@ See `AGENTS.md` for agent/development conventions.
 ## Online astra duel (experimental)
 
 Choose **Play Online**, then **Host a Room**. Share the generated link with one
-opponent. Opening a link with `?room=CODE` prefills Join; tap **Join Room** to
-connect. On desktop, click the field once to capture the mouse (the click that
-captures it does not cast).
+opponent. Opening a link with `?room=CODE` fills the room code and joins on its
+own; the code can also be typed and joined with **Join Room**. On desktop, click
+the field once to capture the mouse (the click that captures it does not cast).
 
 The online duel is the same fight as solo: pick one of the twelve astras with
 `1`–`=`, cast with left mouse (click, fast clicks, hold to charge), `Q` for the
@@ -191,11 +191,23 @@ the opponent leaves or times out you are returned to the online lobby. Exit
 stops rendering/audio and shows a Play Again screen (browsers generally cannot
 close their own tabs).
 
-The online module lazy-loads pinned Trystero 0.27.0 from esm.sh, using public
-Nostr signaling relays and STUN. Gameplay then travels over direct WebRTC.
-No owner-operated server, account, API key or extra npm dependency is needed.
-This is **not** literally zero third-party infrastructure: signaling, STUN
-and the CDN are external, and strict NAT/CGNAT networks may require TURN.
+The online module is a lazy-loaded chunk (never part of the offline boot) built
+on bundled Trystero 0.27 strategy packages (`@trystero-p2p/nostr`, `-mqtt`,
+`-torrent`). Both players join the same room code over **all three signaling
+networks at once** — Nostr relays, MQTT brokers and BitTorrent trackers — and
+`src/net/transport.js` merges them into one virtual peer: the first channel that
+finds the opponent starts the match, every message is sent over all connected
+channels (duplicates dropped by sequence number) and a channel drop is hidden
+while another survives. A strategy whose relays are blocked is skipped; only
+when none of the three can be reached does the lobby report a signaling failure.
+Hello packets are retried until the match starts, `bye` + `pagehide` notify the
+opponent on tab close, and several public STUN servers are offered for NAT
+traversal. Gameplay travels over direct WebRTC; no owner-operated server,
+account or API key is needed.
+This is **not** literally zero third-party infrastructure: the public signaling
+relays and STUN servers are external, and strict NAT/CGNAT networks may still
+require TURN (`window.ASTRA_TURN = [{urls, username, credential}]`; relay lists
+can be overridden with `window.ASTRA_RELAYS = {nostr:[], mqtt:[], torrent:[]}`).
 There are no bundled TURN credentials, no guaranteed connectivity and no host
 migration. Anyone possessing a room code can attempt to join; use it with a
 trusted opponent. This is casual peer-hosted play, not cheat-resistant ranked

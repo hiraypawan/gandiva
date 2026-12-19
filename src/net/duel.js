@@ -48,32 +48,59 @@ export class OnlineDuel {
     this._pingSeq = 0; this._pingAt = 0; this._pingShown = 0;
     this.remoteTarget = new THREE.Vector3(); this.remotePrevious = new THREE.Vector3();
     this.onClosed = null;
+    this.helloTimer = 0; this.statusTimer = 0; this.waitStart = 0; this._onPageHide = null;
+    this.code = ''; this.host = false;
+  }
+
+  /** Broadcast a hello (periodically until the match starts so a lost packet or a
+   *  late-opening strategy channel can never leave both sides waiting forever). */
+  sendHello() {
+    if (this.closed || this.started) return;
+    this.event?.send({ t: 'hello', role: this.role, v: PROTOCOL, r: this.round }).catch(() => {});
   }
 
   async connect(code, host) {
     this.role = host ? 0 : 1;
-    this.status('Connecting to public signaling relays…');
-    // Pinned ESM, fetched only after a deliberate online action. No accounts or keys.
-    const { joinRoom } = await import(/* @vite-ignore */ 'https://esm.sh/trystero@0.27.0');
+    this.host = !!host; this.code = code;
+    this.status('Connecting to signaling relays…');
+    // Bundled multi-strategy transport (Nostr + MQTT + BitTorrent trackers in
+    // parallel). Trystero 0.27's default entry is Nostr-only, which left host/join
+    // dead whenever those relays were slow or blocked.
+    const { joinMultiRoom } = await import('./transport.js');
     if (this.closed) return;
     // Optional TURN relays for strict NAT / mobile carriers. Provide them with
     // window.ASTRA_TURN = [{ urls: 'turn:host:3478', username: 'u', credential: 'p' }].
     const turn = (typeof window !== 'undefined' && Array.isArray(window.ASTRA_TURN)) ? window.ASTRA_TURN : null;
-    const roomCfg = { appId: 'astra-yug-gandiva-duel-v1', identity: 'none', maxUsers: 2 };
+    const relays = (typeof window !== 'undefined' && window.ASTRA_RELAYS) ? window.ASTRA_RELAYS : null;
+    const roomCfg = {
+      appId: 'astra-yug-gandiva-duel-v1', identity: 'none', maxUsers: 2,
+      // extra STUN so direct P2P succeeds on more home routers / dual-stack mobile
+      rtcConfig: { iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.relay.metered.ca:80' },
+      ] },
+    };
     if (turn && turn.length) roomCfg.turnConfig = turn;
-    this.room = joinRoom(roomCfg, code);
+    this.room = joinMultiRoom(roomCfg, code, relays ? { relays } : undefined);
     this.pose = this.room.makeAction('pose'); this.event = this.room.makeAction('event');
     this.unsub.push(this.pose.onMessage((p, c) => this.receivePose(p, c.peerId)));
     this.unsub.push(this.event.onMessage((m, c) => this.receive(m, c.peerId)));
     this.unsub.push(this.room.onPeerJoin(({ peerId }) => {
-      this.send({ t: 'hello', role: this.role }, peerId);
+      if (this.closed) return;
+      if (this.peer && this.peer !== peerId) return;
+      this.peer = peerId; this.lastSeen = performance.now();
+      this.sendHello();
+      if (!this.started) this.status('Opponent found — linking…');
     }, { replay: true }));
     this.unsub.push(this.room.onPeerLeave(({ peerId }) => {
-      if (peerId === this.peer) this.disconnect('Opponent left the field.');
+      if (!this.closed && peerId === this.peer) this.disconnect('Opponent left the field.');
     }));
     this.unsub.push(this.room.onError((err) => {
+      if (this.closed) return;
       const full = err?.code === 'room-full';
-      this.status(full ? 'That room is already full. Host a new room or check the code.' : 'Relay/connection problem. Try another network or room.');
+      this.status(full ? 'That room is already full. Host a new room or check the code.' : 'Relay problem on one channel — other relays are still trying…');
     }));
     this.heartbeat = setInterval(() => {
       if (this.closed) return;
@@ -81,11 +108,45 @@ export class OnlineDuel {
         this._pingSeq++;
         this._pingAt = performance.now();
         this.send({ t: 'ping', k: this._pingSeq });
-        if (performance.now() - this.lastSeen > 20000) this.disconnect('Opponent disconnected (timeout).');
+        if (this.lastSeen && performance.now() - this.lastSeen > 20000) this.disconnect('Opponent disconnected (timeout).');
       }
     }, 1000);
+    // hello retries until the match starts (covers lost packets + late channels)
+    this.helloTimer = setInterval(() => this.sendHello(), 900);
+    this.waitStart = performance.now();
+    // live waiting status: which relays are ready / how long the guest has waited
+    this.statusTimer = setInterval(() => this._waitStatus(), 1500);
+    // leaving / refreshing the tab must tell the opponent right away
+    this._onPageHide = () => this.leave();
+    window.addEventListener('pagehide', this._onPageHide);
     await this.room.ready;
-    if (!this.closed && !this.started) this.status(host ? 'Waiting for opponent… share the join link.' : 'Waiting for host…');
+    if (this.closed) return;
+    if (this.room.getReadyStrategies && this.room.getReadyStrategies().length === 0) {
+      throw new Error('signaling-unreachable');
+    }
+    this.sendHello();
+    this._waitStatus();
+  }
+
+  _waitStatus() {
+    if (this.closed || this.started) return;
+    const ready = this.room?.getReadyStrategies?.() || [];
+    const linked = this.room?.getConnectedStrategies?.() || [];
+    const waited = performance.now() - this.waitStart;
+    if (this.peer) {
+      this.status('Opponent found — linking…');
+      return;
+    }
+    const via = linked.length ? ` via ${linked.join(' + ')}` : '';
+    if (this.host) {
+      this.status(waited > 4000
+        ? `Waiting for opponent… share the join link (relays: ${ready.join(' + ') || 'connecting'})`
+        : 'Waiting for opponent… share the join link.');
+    } else if (waited > 12000) {
+      this.status(`No host answered yet — check the code ${this.code} and that the host tab is open. Still trying…${via}`);
+    } else {
+      this.status(`Looking for the host of ${this.code}…${via}`);
+    }
   }
 
   send(m, target = this.peer) {
@@ -105,12 +166,16 @@ export class OnlineDuel {
   receive(m, peer) {
     if (!m || typeof m !== 'object' || m.v !== PROTOCOL || this.closed) return;
     if (m.t === 'hello') {
-      if (m.role !== 1 - this.role || (this.peer && this.peer !== peer)) return;
+      if (m.role !== 1 - this.role) return;
+      if (this.peer && this.peer !== peer) return;
       const first = !this.peer; this.peer = peer; this.lastSeen = performance.now();
-      if (first) this.send({ t: 'hello', role: this.role });
-      if (this.role === 0 && !this.started) { this.round = 1; this.begin(); this.send({ t: 'start' }); }
+      // answer every hello until the match starts: a lost reply or a strategy
+      // channel that opens later can never leave both sides waiting forever
+      if (!this.started && (first || this.role === 1)) this.send({ t: 'hello', role: this.role });
+      if (this.role === 0 && !this.started) { this.round = 1; this.send({ t: 'start' }); this.begin(); }
       return;
     }
+    if (m.t === 'bye') { if (peer === this.peer) this.disconnect('Opponent left the field.'); return; }
     if (peer !== this.peer) return;
     this.lastSeen = performance.now();
     if (m.t === 'start' && this.role === 1 && !this.started && m.r === 1) { this.round = 1; this.begin(); return; }
@@ -147,6 +212,8 @@ export class OnlineDuel {
   // ------------------------------------------------------------ match setup
   begin() {
     const a = this.a;
+    clearInterval(this.helloTimer); this.helloTimer = 0;
+    clearInterval(this.statusTimer); this.statusTimer = 0;
     this.starting = true; a.start('1v1'); this.starting = false;
     this.started = true;
     this.localPaused = this.remotePaused = false;
@@ -759,8 +826,16 @@ export class OnlineDuel {
 
   leave() {
     if (this.closed) return;
+    try {
+      // tell the opponent immediately (tab close / refresh / menu exit)
+      if (this.peer && this.room && !this.room.closed) {
+        this.event?.send({ t: 'bye', v: PROTOCOL, r: this.round }).catch(() => {});
+      }
+    } catch { /* */ }
     this.closed = true;
     clearInterval(this.heartbeat);
+    clearInterval(this.helloTimer); clearInterval(this.statusTimer);
+    if (this._onPageHide) { window.removeEventListener('pagehide', this._onPageHide); this._onPageHide = null; }
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     for (const off of this.unsub) off?.();
