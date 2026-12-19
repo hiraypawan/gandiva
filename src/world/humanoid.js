@@ -60,7 +60,7 @@ function microNormal(kind) {
 
 // ---- shared soft contact-shadow blob --------------------------------------
 let _blobGeo = null, _blobMat = null, _blobTex = null;
-function blobShadow() {
+export function makeBlobShadow() {
   if (!_blobTex) {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
@@ -337,7 +337,7 @@ export function buildHumanoid({
   }
 
   // soft contact shadow under the feet (a separate quad so it stays flat)
-  const blob = blobShadow();
+  const blob = makeBlobShadow();
   blob.position.y = 0.03;
   root.add(blob);
 
@@ -349,4 +349,50 @@ export function buildHumanoid({
     arms, legs, bow, arrow, string: stringGeo, eyes, blob,
     scale,
   };
+}
+
+// ---- archer bow prop (used by the Vampire Noble AI archers; the bow is
+// attached to the right hand bone of the rigged GLB character) ---------------
+export function makeBow({ color = 0x6b4423, gold = 0xd7a83b, cloth2 = 0x8f2f22 } = {}) {
+  const bowMat = mat(color, { roughness: 0.52, normalMap: microNormal('leather'), normalScale: new THREE.Vector2(0.35, 0.35) });
+  const goldMat = mat(gold, { metalness: 0.92, roughness: 0.24 });
+  const fletchMat = mat(cloth2, { roughness: 0.82, side: THREE.DoubleSide });
+  const stringMat = new THREE.LineBasicMaterial({ color: 0xe8ddc4 });
+  const bow = new THREE.Group();
+  const bowCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.55, 0.12),
+    new THREE.Vector3(0, 0.35, -0.02),
+    new THREE.Vector3(0, 0, -0.08),
+    new THREE.Vector3(0, -0.35, -0.02),
+    new THREE.Vector3(0, -0.55, 0.12),
+  ]);
+  const bowMesh = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 24, 0.022, 6, false), bowMat);
+  bow.add(bowMesh);
+  for (const yy of [0.55, -0.55]) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.1, 6), goldMat);
+    tip.position.set(0, yy, 0.12);
+    bow.add(tip);
+  }
+  const stringGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, 0.55, 0.12), new THREE.Vector3(0, 0, 0.02), new THREE.Vector3(0, -0.55, 0.12),
+  ]);
+  const stringLine = new THREE.Line(stringGeo, stringMat);
+  bow.add(stringLine);
+  // nocked arrow (shown while aiming)
+  const arrow = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.95, 5), mat(0xc9a46a));
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.z = 0.35;
+  arrow.add(shaft);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.09, 6), goldMat);
+  head.rotation.x = Math.PI / 2;
+  head.position.z = 0.85;
+  arrow.add(head);
+  const fletch = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.12), fletchMat);
+  fletch.position.z = -0.08;
+  arrow.add(fletch);
+  arrow.visible = false;
+  bow.add(arrow);
+  bow.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: bow, arrow, string: stringGeo };
 }

@@ -4,7 +4,8 @@
 // 5v5 reads as a distinct warrior without external assets.
 
 import * as THREE from 'three';
-import { buildHumanoid } from '../world/humanoid.js';
+import { makeBlobShadow, makeBow } from '../world/humanoid.js';
+import { CharacterInstance } from '../world/character.js';
 import { clamp, angleWrap } from '../core/math.js';
 
 export const TIERS = {
@@ -87,31 +88,36 @@ export class Fighter {
     this._t = Math.random() * 10;
 
     const skin = TEAM_SKIN[team] || TEAM_SKIN[1];
-    this.rig = buildHumanoid({
-      skin: skin.skin,
-      cloth: skin.cloth,
-      cloth2: skin.cloth2,
-      crown: tier === 'elite',
-      quiver: true,
-      isBoss: false,
-    });
-    this.root = this.rig.root;
-    this.root.rotation.order = 'YXZ'; // yaw first, then fall backward in the fighter's own frame
+    // Vampire Noble character (rigged GLB exported from Character/out/vampire_noble_FINAL.blend):
+    // the 1v1 elite opponent (and the online remote player) gets the full LOD0, allies and
+    // the 5v5 crowd get the light LOD2 so a ten-fighter melee stays smooth.
+    this.modelVariant = tier === 'elite' ? 'hero' : 'low';
+    this.char = new CharacterInstance(this.modelVariant);
+    this.root = new THREE.Group();
+    this.root.rotation.order = 'YXZ'; // yaw first, then roll for hit flinches
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
-    this.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.root.add(this.char.root);
+    // soft contact shadow under the feet
+    this.blob = makeBlobShadow();
+    this.blob.position.y = 0.03;
+    this.root.add(this.blob);
+    // bow carried in the left hand (attached to the model's hand bone once it loads)
+    const bow = makeBow({ color: 0x3b2d22, gold: 0xb9bcc9, cloth2: skin.cloth2 });
+    this.bowProp = bow;
+    this.rig = { bow: bow.group, arrow: bow.arrow, string: bow.string };
+    this.char.attachProp('DEF-hand.L', bow.group, { offset: [0.0, -0.04, 0.05], rotation: [0.15, 0.0, 0.22], scale: 0.9 });
     scene.add(this.root);
-    // the contact-shadow blob must never cast a real shadow
-    this.root.traverse((o) => { if (o.isMesh && o.userData.noShadow) o.castShadow = false; });
-    // remember every body material so battle damage can char it for good
+    // battle damage: remember every cloned material so soot / burn scars stay per fighter
     this._markMats = [];
-    const seenMat = new Set();
-    this.root.traverse((o) => {
-      if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !seenMat.has(o.material)) {
-        seenMat.add(o.material);
-        this._markMats.push({ mat: o.material, base: o.material.color.clone(), rough: o.material.roughness });
-      }
-    });
+    this._bindMarkMats = () => {
+      this._markMats = this.char.materials.map((m) => ({ mat: m, base: m.color.clone(), rough: m.roughness }));
+    };
+    this._bindMarkMats();
+    this.char.onReady(() => { this._bindMarkMats(); if (this.dead) this._playDeathAnim(); });
+    // animation state machine
+    this.anim = { override: null, overrideT: 0, attackTs: 1 };
+    this._wasAiming = false;
 
     this._buildBar();
     this._drawBar();
@@ -186,11 +192,12 @@ export class Fighter {
 
   /** Add a lasting cut / burn scar on the body (max 12). */
   addScar() {
-    if (!this.rig || !this.rig.chest) return;
+    if (!this.char) return;
     if (!this.scarGroup) {
       this.scarGroup = new THREE.Group();
-      this.scarGroup.position.set(0, 0.12, 0.16);
-      this.rig.chest.add(this.scarGroup);
+      // chest height on the character; +Z is the model's front
+      this.scarGroup.position.set(0, 1.3, 0.13);
+      this.char.root.add(this.scarGroup);
     }
     if (this.scars.length >= 12) return;
     const mat = new THREE.MeshStandardMaterial({ color: Math.random() < 0.5 ? 0x2a0f0a : 0x14100c, roughness: 0.95 });
@@ -223,7 +230,30 @@ export class Fighter {
     this.hitFlash = 1;
     this._markHit(amount);
     this._drawBar();
-    if (this.hp <= 0) this.die();
+    if (this.hp <= 0) { this.die(); return; }
+    this._playHurt();
+  }
+
+  _playHurt() {
+    if (this.dead || !this.char) return;
+    this.anim.override = 'HURT';
+    this.anim.overrideT = 0.46;
+    if (this.char.ready) this.char.play('HURT', { loop: false, fade: 0.06, timeScale: 1.35, restart: true });
+  }
+
+  _startAttackAnim(dur) {
+    const d = Math.max(0.25, dur || 0.55);
+    const cd = (this.char && this.char.clipDur.COMBAT_ATTACK) || 1.6;
+    this.anim.attackTs = cd / d;
+    if (this.char && this.char.ready) {
+      this.char.play('COMBAT_ATTACK', { loop: false, fade: 0.08, timeScale: this.anim.attackTs, restart: true });
+    }
+  }
+
+  _playDeathAnim() {
+    this.anim.override = null; this.anim.overrideT = 0;
+    if (this.char && this.char.ready) this.char.play('DEATH', { loop: false, clamp: true, fade: 0.1, timeScale: 1, restart: true });
+    if (this.bowProp?.arrow) this.bowProp.arrow.visible = false;
   }
 
   die() {
@@ -234,16 +264,16 @@ export class Fighter {
     this.hp = 0;
     this.bar.visible = false;
     this._drawBar();
+    this._playDeathAnim();
   }
 
   dispose() {
     this.scene.remove(this.root);
-    this.root.traverse((o) => {
-      if (o.isMesh) {
-        if (o.geometry && o.geometry !== _scarGeo) o.geometry?.dispose?.();
-        o.material?.dispose?.();
-      }
-    });
+    // bow + scar materials belong to this fighter; the character geometry/textures are
+    // shared with every other fighter and stay loaded
+    this.bowProp?.group?.traverse((o) => { if (o.isMesh) { o.geometry?.dispose?.(); o.material?.dispose?.(); } });
+    for (const m of this.scars || []) m.material?.dispose?.();
+    this.char?.dispose();
     this._barTex?.dispose?.();
     this.bar.material?.dispose?.();
   }
@@ -272,6 +302,10 @@ export class Fighter {
     this.root.visible = true;
     this.bar.visible = true;
     this._drawBar();
+    this.anim.override = null; this.anim.overrideT = 0;
+    this._wasAiming = false;
+    this.char?.play('IDLE', { fade: 0, restart: true });
+    if (this.bowProp?.arrow) this.bowProp.arrow.visible = false;
   }
 
   // ------------------------------------------------------------ update
@@ -428,6 +462,8 @@ export class Fighter {
       this.aiming = true;
       this.aimT = 0.42 + (1 - this.tier.accuracy) * 0.5;
       this.aimMaxT = this.aimT;
+      this.anim.override = null; this.anim.overrideT = 0;
+      this._startAttackAnim(this.aimT);
     }
     if (this.aiming) {
       this.aimT -= dt;
@@ -499,104 +535,56 @@ export class Fighter {
   }
 
   _animate(dt, spd) {
-    const rig = this.rig;
-    const run = clamp(spd / this.speed, 0, 1);
-    this.walkPhase += dt * (3.4 + spd * 1.9);
-    const p = this.walkPhase;
+    const c = this.char;
+    if (!c) return;
     const stunned = this.stunT > 0;
+    const an = this.anim;
 
-    // leg cycle: hip swings, knee flexes during the forward recovery
-    if (rig.legs?.L && rig.legs?.R) {
-      rig.legs.L.hip.rotation.x = Math.sin(p) * 0.62 * run;
-      rig.legs.R.hip.rotation.x = -Math.sin(p) * 0.62 * run;
-      rig.legs.L.knee.rotation.x = Math.max(0, -Math.cos(p)) * 1.05 * run;
-      rig.legs.R.knee.rotation.x = Math.max(0, Math.cos(p)) * 1.05 * run;
+    // one-shot override (hurt flinch) countdown
+    if (an.overrideT > 0) {
+      an.overrideT -= dt;
+      if (an.overrideT <= 0) an.override = null;
     }
-    // pelvis bob on every step
-    if (rig.body) rig.body.position.y = Math.abs(Math.sin(p)) * 0.05 * run;
+    // the network remote (and anyone set aiming from outside) starts the attack clip
+    // on the rising edge of its aim flag
+    if (this.aiming && !this._wasAiming && !(an.override === 'HURT')) {
+      const dur = this.aimMaxT > 0 && this.aimT > 0 ? Math.min(Math.max(this.aimT, 0.25), this.aimMaxT) : 0.55;
+      this._startAttackAnim(dur);
+    }
+    this._wasAiming = this.aiming;
 
-    // lean into strafing/advancing, torso sway
-    const leanTarget = stunned ? 0 : (this._leanTarget || 0);
-    this.lean += (leanTarget - this.lean) * Math.min(1, dt * 7);
-    const breathe = Math.sin(this._t * 1.7) * 0.03;
-    if (rig.spine) {
-      rig.spine.rotation.x = breathe - this.aimPose * 0.12 + run * 0.09 * (this._pitchLean || 0);
-      rig.spine.rotation.z = -this.lean * 0.16;
+    // choose the clip for this frame
+    let name = 'IDLE', ts = 1, loop = true, fade = 0.18;
+    if (stunned) {
+      name = 'IDLE'; ts = 0.15;
+    } else if (an.override) {
+      name = an.override; ts = 1.35; loop = false; fade = 0.06;
+    } else if (this.aiming) {
+      name = 'COMBAT_ATTACK'; ts = an.attackTs; loop = false; fade = 0.08;
+    } else if (spd > 2.3) {
+      name = 'RUN'; ts = clamp(spd / 3.7, 0.7, 1.7); fade = 0.14;
+    } else if (spd > 0.22) {
+      name = 'WALK'; ts = clamp(spd / 1.25, 0.5, 1.7); fade = 0.16;
     }
-    if (rig.chest) rig.chest.rotation.y = Math.sin(this._t * 0.9) * 0.03 + this.aimPose * 0.16;
+    c.play(name, { loop, timeScale: ts, clamp: !loop, fade });
+    if (this.rig?.arrow) this.rig.arrow.visible = this.aiming && !this.dead;
+    c.update(dt);
 
-    // head: droops when stunned, levels with the lean otherwise
-    if (rig.neck) {
-      rig.neck.rotation.x = (stunned ? 0.42 : 0) + this.aimPose * 0.08 - breathe * 0.5;
-      rig.neck.rotation.z = stunned ? Math.sin(this._t * 2.4) * 0.12 : -this.lean * 0.08;
-    }
-
-    // arms: bow arm (left) holds the bow forward, right hand draws the string
-    const aim = this.aimPose;
-    const draw = this.aimDraw || 0;
-    const armSwing = (1 - aim) * run * 0.42;
-    if (rig.arms?.L) {
-      rig.arms.L.shoulder.rotation.x = -0.16 - aim * 1.32 + Math.sin(p) * armSwing * 0.35;
-      rig.arms.L.shoulder.rotation.z = 0.12 + aim * 0.1;
-      rig.arms.L.elbow.rotation.x = -aim * 0.28;
-    }
-    if (rig.arms?.R) {
-      rig.arms.R.shoulder.rotation.x = -0.2 - aim * 0.86 - Math.sin(p) * armSwing - draw * 0.22;
-      rig.arms.R.shoulder.rotation.z = -0.1 - aim * 0.06;
-      rig.arms.R.elbow.rotation.x = -aim * (0.55 + draw * 1.25);
-    }
-    // bow held upright in the left hand, canted while aiming
-    if (rig.bow) rig.bow.rotation.z = 0.15 + aim * 0.5;
-
-    // bowstring draw: pull the middle string point back toward the archer
-    if (rig.string?.attributes?.position) {
-      const sp = rig.string.attributes.position;
-      sp.setZ(1, 0.02 - draw * 0.34);
-      sp.needsUpdate = true;
-    }
-    if (rig.arrow) {
-      rig.arrow.visible = aim > 0.45;
-      rig.arrow.position.z = -draw * 0.42;
-    }
-
-    // hit reaction: torso recoil + brief body flinch
+    // brief body flinch on hit (kept as a tiny root roll so the clips stay clean)
     if (this.hitFlash > 0.01) {
       const f = this.hitFlash;
-      if (rig.spine) rig.spine.rotation.x -= f * 0.32;
-      if (rig.chest) rig.chest.position.x = (Math.random() - 0.5) * 0.03 * f;
       this.root.rotation.z = (Math.random() - 0.5) * 0.035 * f;
-    } else {
-      if (rig.chest) rig.chest.position.x = 0;
-      if (this.root.rotation.z !== 0) this.root.rotation.z = 0;
+    } else if (this.root.rotation.z !== 0) {
+      this.root.rotation.z = 0;
     }
-    // keep the contact-shadow blob flat on the ground while the body wobbles
-    if (rig.blob) { rig.blob.rotation.x = -this.root.rotation.x; rig.blob.rotation.z = -this.root.rotation.z; }
   }
 
   _updateDeath(dt) {
     this.stateT += dt;
-    const rig = this.rig;
-    // knee buckle first
-    const kb = clamp(this.stateT / 0.28, 0, 1);
-    if (rig.legs?.L && rig.legs?.R) {
-      rig.legs.L.knee.rotation.x = kb * 1.15;
-      rig.legs.R.knee.rotation.x = kb * 0.9;
-      rig.legs.L.hip.rotation.x = kb * 0.35;
-      rig.legs.R.hip.rotation.x = kb * 0.3;
-    }
-    // the bow drops and the arms go slack
-    if (rig.arms?.L) rig.arms.L.shoulder.rotation.x = -0.16 + kb * 0.42;
-    if (rig.arms?.R) rig.arms.R.shoulder.rotation.x = -0.2 + kb * 0.46;
-    if (rig.bow) rig.bow.rotation.z = 0.15 + kb * 1.15;
-    if (rig.arrow) rig.arrow.visible = false;
-    // fall backward in the fighter's own frame (root rotation order is YXZ)
-    const k = clamp((this.stateT - 0.12) / 0.62, 0, 1);
-    const ease = 1 - Math.pow(1 - k, 3);
-    // small settle bounce after hitting the ground
-    const settle = k >= 1 ? Math.max(0, 1 - (this.stateT - 0.74) / 0.35) * Math.sin((this.stateT - 0.74) * 18) * 0.03 : 0;
-    this.root.rotation.x = -ease * (Math.PI / 2) * 0.92 + settle;
-    this.root.position.y = this.pos.y - kb * 0.05 - ease * 0.1;
-    if (rig.blob) rig.blob.rotation.x = -this.root.rotation.x;
-    // the fallen body stays on the field as a lasting mark of the battle
+    // the baked DEATH clip collapses the warrior; the body stays where it fell
+    if (this.anim) { this.anim.override = null; this.anim.overrideT = 0; }
+    this.char?.update(dt);
+    if (this.bowProp?.arrow) this.bowProp.arrow.visible = false;
+    if (this.root.rotation.x !== 0) this.root.rotation.x = 0;
   }
 }

@@ -13,6 +13,11 @@ import { TitleVFX } from './arena/titlevfx.js';
 import { Destruction } from './world/destruction.js';
 import { NatureFX } from './fx/nature.js';
 import { installNavigation } from './ui/navigation.js';
+import { preloadCharacters } from './world/character.js';
+
+// start downloading the Vampire Noble GLB variants right away so the first
+// fight spawns instantly (hero = player + 1v1 opponent, low = allies / crowd)
+preloadCharacters(['hero', 'low']);
 
 const canvas = document.createElement('canvas');
 canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none';
@@ -83,6 +88,10 @@ const player = new Player(scene, gfx.camera, {
       if (run) fx.dustBurst({ x: player.pos.x, y: 0.1 + player.feetY, z: player.pos.z }, { count: 2, color: 0x9a8768, speed: 1.2, size: 1.1, life: 0.55, up: 0.18, spread: 0.4 });
     }
     if (type === 'parry') audio.sfx('parryReady', { gain: 0.7 });
+    if (type === 'viewToggle') {
+      audio.sfx('focusOn', { gain: 0.5 });
+      hud?.toast?.(data?.thirdPerson ? 'THIRD PERSON' : 'FIRST PERSON', data?.thirdPerson ? 'V switches back to first person' : 'V switches back to third person', 900);
+    }
     if (type === 'playerHit') {
       audio.sfx('hurt');
       fx.damageTaken();

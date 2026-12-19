@@ -39,7 +39,19 @@ and a real fight.
 | Parry | `F` |
 | Dodge | `C` |
 | Practice / fight on | `T` |
+| Third-person / first-person view | `V` (default: third-person) |
 | Pause | `Esc` |
+
+**Vampire Noble character**: every warrior on the field is the rigged Vampire Noble from
+`Character/out/vampire_noble_FINAL.blend`, exported to GLB (`public/models/vampire_noble_hero.glb`
+for you and the 1v1 opponent, `vampire_noble_low.glb` for allies and the 5v5 crowd) with the
+nine baked clips IDLE / WALK / RUN / CROUCH / JUMP / FLY / COMBAT_ATTACK / HURT / DEATH.
+You play in third person by default (over-the-shoulder chase camera, the gada in the right
+hand, the same swings as the first-person view); press `V` to switch back to first person
+at any time. Online duels use the same models for both players — the remote warrior's
+attacks, hurt and death play from the synced pose/health packets. Re-export after editing
+the character with `blender --background Character/out/vampire_noble_FINAL.blend --python
+Character/build/export_game.py -- hero` (or `-- low`).
 
 **Pashupatastra (`-`)**: hold `LMB` and move the aim to paint a line in the air or on the
 ground (time slows), release to cut everything along it — foes, arrows, serpents, buildings, earth.

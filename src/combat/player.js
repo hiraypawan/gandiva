@@ -9,6 +9,7 @@ import { terrainHeight } from '../world/env.js';
 import { PLAYER_STATE } from './state.js';
 import { clamp, damp, smoothstep } from '../core/math.js';
 import { MeshMerger } from '../core/merge.js';
+import { CharacterInstance } from '../world/character.js';
 
 const BASE_FOV = 72;
 
@@ -48,9 +49,9 @@ export class Player {
     try { savedSens = parseFloat(window.localStorage?.getItem('astra_sens')); } catch { /* ignore */ }
     this.sens = options.sensitivity ?? (Number.isFinite(savedSens) ? savedSens : 1);
 
-    // Camera
-    this.pos = camera.position;
-    this.pos.set(0, 1.7, 14);
+    // Camera — this.pos is the warrior's logical eye point (the camera may sit behind
+    // it in third person, so it must be its own vector, not camera.position)
+    this.pos = new THREE.Vector3(0, 1.7, 14);
     this.yaw = 0;            // facing -Z (toward the enemy)
     this.pitch = 0;
     this.camShake = 0;
@@ -77,6 +78,17 @@ export class Player {
     this.vy = 0;
     this.jumping = false;
     this.landDip = 0;
+
+    // ---- third-person avatar: the same Vampire Noble the foes use.
+    // Default view is third-person (over the shoulder); V toggles back to first-person.
+    this.thirdPerson = true;
+    try { this.thirdPerson = (window.localStorage?.getItem('astra_view') ?? 'tp') !== 'fp'; } catch { /* ignore */ }
+    this.viewActive = false;   // set by the arena when a fight is on
+    this._fallen = false;
+    this.avatar = new CharacterInstance('hero');
+    this.avatar.root.visible = false;
+    scene.add(this.avatar.root);
+    this._av = { jumpT: 0, jumpTs: 1, hurtT: 0, swingT: 0, swingTs: 1, wasDead: false };
 
     // Dodge / parry
     this.dodgeT = 0;
@@ -107,28 +119,8 @@ export class Player {
   }
 
   // ================================================================ FP rig
-  _buildViewRig() {
-    const M = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, ...opts });
-    const skin = M(0x8a5a3a, { roughness: 0.58 });
-    const leather = M(0x36231a, { roughness: 0.72 });
-    const leather2 = M(0x4a2c1a, { roughness: 0.65 });
-    const wood = M(0x7c3d18, { roughness: 0.42, metalness: 0.12 });
-    const woodDark = M(0x3d1f0f, { roughness: 0.5, metalness: 0.1 });
-    const gold = M(0xe2b04a, { roughness: 0.28, metalness: 0.92 });
-    const steel = M(0xb9c2cc, { roughness: 0.22, metalness: 0.95 });
-
-    this.view = new THREE.Group();
-    this.view.name = 'fp-rig';
-    this.camera.add(this.view);
-
-    // ---- Gada (heavy stick): ironwood shaft, flanged head, hand grip.
-    // Local +Y runs along the stick from pommel to head; grip is at the origin.
-    const gadaRoot = new THREE.Group();
-    gadaRoot.name = 'gada';
-    gadaRoot.scale.setScalar(0.44);
-    this.gadaRoot = gadaRoot;
-    this.view.add(gadaRoot);
-    const gb = new MeshMerger();
+  /** Fold the whole gada (shaft, grip wrap, flanged head, glow + FP hand) into gb. */
+  _addGada(gb, skin, leather, leather2, wood, woodDark, gold, steel) {
     gb.add(wood, new THREE.CylinderGeometry(0.052, 0.075, 1.85, 16, 4), 0, 0.42, 0);
     gb.add(woodDark, new THREE.CylinderGeometry(0.076, 0.082, 0.5, 16), 0, -0.28, 0);
     for (let i = 0; i < 9; i++) {
@@ -150,7 +142,7 @@ export class Player {
     gb.add(gold, new THREE.TorusGeometry(0.3, 0.035, 10, 26), 0, 1.42, 0, Math.PI / 2, 0, 0);
     gb.add(steel, new THREE.ConeGeometry(0.13, 0.46, 12), 0, 2.2, 0);
     gb.add(gold, new THREE.SphereGeometry(0.06, 10, 8), 0, 2.45, 0);
-    // right hand wrapped around the grip
+    // first-person right hand wrapped around the grip (hidden in third person with the rig)
     gb.add(skin, new THREE.SphereGeometry(0.11, 16, 12), 0.01, -0.05, 0.05, 0, 0, 0, 0.92, 1.15, 0.85);
     for (let i = 0; i < 4; i++) {
       const y = 0.03 - i * 0.052;
@@ -159,19 +151,55 @@ export class Player {
     }
     gb.add(skin, new THREE.CapsuleGeometry(0.032, 0.09, 6, 10), 0.06, 0.05, 0.04, 0.4, 0, -0.5);
     gb.add(skin, new THREE.CylinderGeometry(0.07, 0.1, 0.62, 18), 0.16, -0.5, 0.3, 0.45, 0.2, 0.32);
+    // glow on the head (shared material between the FP and third-person gada)
+    gb.add(this.gadaGlowMat, new THREE.TorusGeometry(0.33, 0.045, 8, 28), 0, 1.68, 0, Math.PI / 2, 0, 0);
+    gb.add(this.gadaGlowMat, new THREE.ConeGeometry(0.075, 0.34, 10), 0, 2.22, 0);
+    gb.add(this.gadaGlowMat, new THREE.SphereGeometry(0.2, 12, 10), 0, 1.68, 0, 0, 0, 0, 1, 0.5, 1);
+  }
+
+  _buildViewRig() {
+    const M = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, ...opts });
+    const skin = M(0x8a5a3a, { roughness: 0.58 });
+    const leather = M(0x36231a, { roughness: 0.72 });
+    const leather2 = M(0x4a2c1a, { roughness: 0.65 });
+    const wood = M(0x7c3d18, { roughness: 0.42, metalness: 0.12 });
+    const woodDark = M(0x3d1f0f, { roughness: 0.5, metalness: 0.1 });
+    const gold = M(0xe2b04a, { roughness: 0.28, metalness: 0.92 });
+    const steel = M(0xb9c2cc, { roughness: 0.22, metalness: 0.95 });
+
+    this.view = new THREE.Group();
+    this.view.name = 'fp-rig';
+    this.camera.add(this.view);
+
+    // ---- Gada (heavy stick): ironwood shaft, flanged head, hand grip.
+    // Local +Y runs along the stick from pommel to head; grip is at the origin.
+    const gadaRoot = new THREE.Group();
+    gadaRoot.name = 'gada';
+    gadaRoot.scale.setScalar(0.44);
+    this.gadaRoot = gadaRoot;
+    this.view.add(gadaRoot);
     // waking glow on the head (colours with the selected astra, brightens on cast)
     this.gadaGlowMat = new THREE.MeshBasicMaterial({
       color: 0xffb347, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    gb.add(this.gadaGlowMat, new THREE.TorusGeometry(0.33, 0.045, 8, 28), 0, 1.68, 0, Math.PI / 2, 0, 0);
-    gb.add(this.gadaGlowMat, new THREE.ConeGeometry(0.075, 0.34, 10), 0, 2.22, 0);
-    gb.add(this.gadaGlowMat, new THREE.SphereGeometry(0.2, 12, 10), 0, 1.68, 0, 0, 0, 0, 1, 0.5, 1);
+    const gb = new MeshMerger();
+    this._addGada(gb, skin, leather, leather2, wood, woodDark, gold, steel);
     gb.build(gadaRoot, { name: 'gada', castShadow: false, receiveShadow: false });
     this._gadaRestPos = new THREE.Vector3(0.5, -0.6, -0.8);
     this._gadaRestRot = new THREE.Euler(-0.22, -0.42, 0.38);
     gadaRoot.position.copy(this._gadaRestPos);
     gadaRoot.rotation.copy(this._gadaRestRot);
     gadaRoot.visible = true;
+
+    // ---- third-person avatar gada: same weapon held in the GLB character's right hand
+    this.gadaInHand = new THREE.Group();
+    this.gadaInHand.name = 'gada-hand';
+    const gb2 = new MeshMerger();
+    this._addGada(gb2, skin, leather, leather2, wood, woodDark, gold, steel);
+    gb2.build(this.gadaInHand, { name: 'gada-in-hand', castShadow: true, receiveShadow: false });
+    this.avatar.attachProp('DEF-hand.R', this.gadaInHand, {
+      offset: [0.0, -0.02, 0.05], rotation: [0.42, 0.0, 0.16], scale: 0.4,
+    });
 
     // ---- off-hand forearm: braces the parry guard and supports the hold-charge
     const offSkin = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.58 });
@@ -221,7 +249,58 @@ export class Player {
     const jy = sh > 0.001 ? (Math.cos(this._t * 63.1) + Math.sin(this._t * 47.3) * 0.5) * sh * 0.012 : 0;
     const roll = (sh > 0.001 ? Math.sin(this._t * 53.7) * sh * 0.014 : 0) + (this.dodgeRoll || 0);
     this.camera.rotation.set(this.pitch + jx, this.yaw + jy, roll);
-    this.camera.position.copy(this.pos);
+    if (this.thirdPerson && this.viewActive) {
+      // over-the-shoulder chase camera: this.pos stays the warrior's logical eye point,
+      // the camera sits behind and to the right so the avatar is in view
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      const boom = 3.05, shoulder = 0.62, lift = 0.32;
+      const cx = this.pos.x - fx * boom + rx * shoulder;
+      const cz = this.pos.z - fz * boom + rz * shoulder;
+      let cy = this.pos.y + lift;
+      const ground = terrainHeight(cx, cz) + 0.32;
+      if (cy < ground) cy = ground;
+      this.camera.position.set(cx, cy, cz);
+    } else {
+      this.camera.position.copy(this.pos);
+    }
+  }
+
+  // ---------------------------------------------------------------- view mode
+  /** Arena calls this when a fight starts (true) / ends (false). */
+  setViewActive(on) {
+    this.viewActive = !!on;
+    if (on) {
+      this._fallen = false;
+      // snap the avatar to the spawn point right away so the 1.3 s intro fly-in
+      // already sees the warrior standing on the field (player.update is paused then)
+      if (this.avatar) {
+        this.avatar.root.position.set(this.pos.x, this.pos.y - 1.7, this.pos.z);
+        this.avatar.root.rotation.y = this.yaw + Math.PI;
+      }
+    }
+    this._syncViewVisibility();
+  }
+
+  /** Player fell: hide only the first-person rig, the third-person body stays on the field. */
+  onFallen() {
+    this._fallen = true;
+    this._syncViewVisibility();
+  }
+
+  _syncViewVisibility() {
+    // first-person rig hides when you fall; the third-person body stays on the field
+    if (this.view) this.view.visible = this.viewActive && !this.thirdPerson && !this._fallen;
+    if (this.avatar) this.avatar.root.visible = this.viewActive && this.thirdPerson;
+  }
+
+  /** V key: switch between third-person (default) and first-person. */
+  toggleView() {
+    this.thirdPerson = !this.thirdPerson;
+    try { window.localStorage?.setItem('astra_view', this.thirdPerson ? 'tp' : 'fp'); } catch { /* ignore */ }
+    this._syncViewVisibility();
+    this.onEvent('viewToggle', { thirdPerson: this.thirdPerson });
+    return this.thirdPerson;
   }
 
   setSensitivity(v) {
@@ -247,7 +326,7 @@ export class Player {
   muzzle() {
     const f = this.forward();
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    const origin = this.camera.position.clone().addScaledVector(f, 0.65).addScaledVector(right, 0.16);
+    const origin = this.pos.clone().addScaledVector(f, 0.65).addScaledVector(right, 0.16);
     origin.y -= 0.05;
     return origin;
   }
@@ -277,6 +356,14 @@ export class Player {
     this.stickHitDone = true;
     this.stickPulse = Math.max(this.stickPulse, 0.6);
     this.camShake = Math.max(this.camShake, 0.08);
+    // the third-person avatar swings the gada with the baked COMBAT_ATTACK clip,
+    // played so its length matches this gesture's duration
+    if (this.avatar) {
+      const cd = this.avatar.clipDur.COMBAT_ATTACK || 1.6;
+      this._av.swingT = Math.max(0.2, dur);
+      this._av.swingTs = cd / Math.max(0.22, dur);
+      this.avatar.play('COMBAT_ATTACK', { loop: false, fade: 0.06, timeScale: this._av.swingTs, restart: true });
+    }
   }
 
   takeDamage(amount, opts = {}) {
@@ -291,6 +378,11 @@ export class Player {
     if (this.hp <= 0) {
       this.dead = true;
       this.state = PLAYER_STATE.DEAD;
+      this._av.hurtT = 0;
+      this.avatar?.play('DEATH', { loop: false, clamp: true, fade: 0.1, restart: true, timeScale: 1 });
+    } else {
+      this._av.hurtT = 0.34;
+      this.avatar?.play('HURT', { loop: false, fade: 0.06, timeScale: 1.3, restart: true });
     }
   }
 
@@ -301,6 +393,8 @@ export class Player {
     const pressed = (c) => input?.wasPressed?.(c);
     const down = (c) => input?.isDown?.(c);
     const mR = input?.mouse?.right;
+    // V: third-person <-> first-person
+    if (pressed('KeyV')) this.toggleView();
 
     // ---- timers
     this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
@@ -367,6 +461,10 @@ export class Player {
       this.vy = 8.4;
       this.jumping = true;
       this.onEvent('jump');
+      // JUMP clip (take-off + air + landing) stretched over the real 0.7 s airtime
+      const cd = this.avatar.clipDur.JUMP || 1.79;
+      this._av.jumpT = 0.7; this._av.jumpTs = cd / 0.7;
+      this.avatar.play('JUMP', { loop: false, fade: 0.06, timeScale: this._av.jumpTs, restart: true });
     }
     if (this.jumping) {
       this.vy -= 24 * dt;
@@ -374,6 +472,7 @@ export class Player {
       if (this.feetY <= 0) {
         const impact = -this.vy;
         this.feetY = 0; this.vy = 0; this.jumping = false;
+        this._av.jumpT = 0;
         this.landDip = Math.min(0.26, impact * 0.024);
         this.camShake = Math.max(this.camShake, Math.min(0.32, impact * 0.034));
         this.onEvent('land', { impact });
@@ -452,6 +551,48 @@ export class Player {
 
     this._applyCamera();
     this._updateRig(dt, spd);
+    this._updateAvatar(dt, spd);
+  }
+
+  /** Drive the third-person Vampire Noble: transform + baked clip state machine. */
+  _updateAvatar(dt, spd) {
+    const av = this.avatar;
+    if (!av) return;
+    const avd = this._av;
+    if (avd.swingT > 0) avd.swingT = Math.max(0, avd.swingT - dt);
+    if (avd.jumpT > 0) avd.jumpT = Math.max(0, avd.jumpT - dt);
+    if (avd.hurtT > 0) avd.hurtT = Math.max(0, avd.hurtT - dt);
+    if (!this.thirdPerson || !this.viewActive) return;
+
+    // character root sits on the ground under the logical eye point (pos.y - 1.7)
+    av.root.position.set(this.pos.x, this.pos.y - 1.7, this.pos.z);
+    // the model faces +Z; the game's yaw 0 looks down -Z
+    av.root.rotation.y = this.yaw + Math.PI;
+
+    if (this.dead || this.hp <= 0) {
+      if (avd.wasDead !== true) {
+        avd.wasDead = true;
+        av.play('DEATH', { loop: false, clamp: true, fade: 0.1, restart: true, timeScale: 1 });
+      }
+      av.update(dt);
+      return;
+    }
+    avd.wasDead = false;
+
+    let name = 'IDLE', ts = 1, loop = true, fade = 0.2;
+    if (avd.hurtT > 0) {
+      name = 'HURT'; ts = 1.3; loop = false; fade = 0.06;
+    } else if (avd.swingT > 0) {
+      name = 'COMBAT_ATTACK'; ts = avd.swingTs; loop = false; fade = 0.06;
+    } else if (this.jumping || avd.jumpT > 0) {
+      name = 'JUMP'; ts = avd.jumpTs; loop = false; fade = 0.06;
+    } else if (spd > 2.75) {
+      name = 'RUN'; ts = clamp(spd / 4.2, 0.85, 1.75); fade = 0.14;
+    } else if (spd > 0.25) {
+      name = 'WALK'; ts = clamp(spd / 1.6, 0.6, 1.7); fade = 0.16;
+    }
+    av.play(name, { loop, timeScale: ts, clamp: !loop, fade });
+    av.update(dt);
   }
 
   _updateRig(dt, spd) {

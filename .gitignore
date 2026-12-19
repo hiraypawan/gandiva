@@ -4,3 +4,13 @@ Thumbs.db
 *.log
 .vite/
 dist/
+
+.playtest/
+
+# character pipeline: CC0 source bundles, 4K texture zips, generated .blend outputs,
+# renders and scratch screenshots stay local (re-export with Character/build/export_game.py)
+Character/assets/
+Character/out/
+Character/renders/
+Character/build/__pycache__/
+Character/*.png

@@ -836,6 +836,13 @@ export class Environment {
     if (this.sun) this.sun.intensity = b.sun * Math.max(0.08, dim);
     if (this.hemi) this.hemi.intensity = b.hemi * Math.max(0.12, 1 - c.dark * 0.7 - c.storm * 0.2);
     if (this.fill) this.fill.intensity = b.fill * Math.max(0.1, dim);
+    // character rig: softens with the sky but never drops out, so the face stays
+    // readable during storms and the black-hole night
+    if (this.charKey) {
+      this.charKey.intensity = 0.95 * Math.max(0.62, 1 - c.dark * 0.30 - c.storm * 0.10);
+      this.charFill.intensity = 0.34 * Math.max(0.70, 1 - c.dark * 0.25 - c.storm * 0.08);
+      this.charRim.intensity = 1.00 * Math.max(0.60, 1 - c.dark * 0.35 - c.storm * 0.12);
+    }
     if (this.scene.fog) {
       this.scene.fog.color.copy(b.fog).lerp(c.tint, c.tintAmt * 0.6).multiplyScalar(Math.max(0.06, 1 - c.dark * 0.86 - c.storm * 0.3));
       this.scene.fog.density = b.fogDensity + c.storm * 0.0022 + c.dark * 0.0016;
@@ -1036,6 +1043,57 @@ export class Environment {
     this.fill = new THREE.DirectionalLight(0x9cc0ff, 0.26);
     this.fill.position.set(50, 28, 60);
     this.scene.add(this.fill);
+
+    // ---- dynamic character key/fill/rim rig ----------------------------------
+    // Camera-relative modelling lights aimed at whatever the camera is looking at,
+    // re-aimed every frame in update(). They keep the warrior's face readable and
+    // modelled in every situation: sun behind the subject (backlit), close-ups,
+    // storms and the black-hole night, where the sun / hemisphere light dim out.
+    // None of them cast shadows (cost is just a few extra N.L terms).
+    this.charKey = new THREE.DirectionalLight(0xfff1df, 0.95);   // warm key, above-right of view
+    this.charFill = new THREE.DirectionalLight(0xbed6ff, 0.34);  // cool fill, left of view
+    this.charRim = new THREE.DirectionalLight(0xe8eeff, 1.00);   // rim from behind the subject
+    for (const l of [this.charKey, this.charFill, this.charRim]) {
+      l.castShadow = false;
+      this.scene.add(l, l.target);
+    }
+    this._clR = new THREE.Vector3(); this._clU = new THREE.Vector3(); this._clF = new THREE.Vector3();
+  }
+
+  /** Re-aim the camera-relative character lights (called every frame from update). */
+  _aimCharacterLights(camera) {
+    if (!camera || !this.charKey) return;
+    const e = camera.matrixWorld.elements;
+    // camera basis from its world matrix: columns are right / up / back
+    const R = this._clR.set(e[0], e[1], e[2]);
+    const U = this._clU.set(e[4], e[5], e[6]);
+    const F = this._clF.set(-e[8], -e[9], -e[10]);
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    // focus point ~6.5 m ahead of the view, a little below the eye line (the body)
+    const fx = cx + F.x * 6.5, fy = cy + F.y * 6.5 - 0.7, fz = cz + F.z * 6.5;
+    const K = this.charKey, Fi = this.charFill, Ri = this.charRim;
+    // key: 3.0 m right + 3.0 m up of the camera, 0.2 m in front -> ~35 deg off-axis
+    // from above/right, which models the face (nose / brow / cheek shading) instead of
+    // hitting it flat-on
+    K.position.set(
+      cx + R.x * 3.0 + U.x * 3.0 - F.x * 0.2,
+      cy + R.y * 3.0 + U.y * 3.0 - F.y * 0.2,
+      cz + R.z * 3.0 + U.z * 3.0 - F.z * 0.2);
+    K.target.position.set(fx, fy, fz);
+    // fill: 2.6 m left of the camera, slightly above, 0.4 m in front
+    Fi.position.set(
+      cx - R.x * 2.6 + U.x * 0.6 - F.x * 0.4,
+      cy - R.y * 2.6 + U.y * 0.6 - F.y * 0.4,
+      cz - R.z * 2.6 + U.z * 0.6 - F.z * 0.4);
+    Fi.target.position.set(fx, fy, fz);
+    // rim: 6.5 m ahead of the camera, 3.0 m up and 1.6 m to the left, aimed back at the
+    // subject -> separates hair and shoulders from the background
+    Ri.position.set(
+      cx + F.x * 6.5 + U.x * 3.0 - R.x * 1.6,
+      cy + F.y * 6.5 + U.y * 3.0 - R.y * 1.6,
+      cz + F.z * 6.5 + U.z * 3.0 - R.z * 1.6);
+    Ri.target.position.set(cx + F.x * 2.0, cy + F.y * 2.0, cz + F.z * 2.0);
+    K.target.updateMatrixWorld(); Fi.target.updateMatrixWorld(); Ri.target.updateMatrixWorld();
   }
 
   // ---------------------------------------------------------------- terrain
@@ -2447,6 +2505,7 @@ export class Environment {
     if (camera) {
       this._camPos.value.copy(camera.position);
       this.motesMat.uniforms.uCam.value.copy(camera.position);
+      this._aimCharacterLights(camera);
     }
     if (this.fireLight) this.fireLight.intensity = 50 + Math.sin(time * 11) * 9 + Math.sin(time * 23.7) * 5;
     // embers

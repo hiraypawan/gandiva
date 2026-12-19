@@ -131,7 +131,7 @@ export class Arena {
     };
     this._wiring();
     this._titleCamera(0);
-    if (this.player.view) this.player.view.visible = false;
+    this.player.setViewActive?.(false);
   }
 
   get combatants() { return [this.playerAs, ...this.fighters, ...(this.illusions?.clones ?? [])]; }
@@ -200,6 +200,7 @@ export class Arena {
     p.charge = 0; p.castKick = 0; p.aimT = 0; p.speed = 5.2;
     p.feetY = 0; p.vy = 0; p.jumping = false; p.landDip = 0; p.running = false;
     this._playerFallen = false;
+    p._fallen = false;
     p.vel.set(0, 0, 0);
     p.pos.copy(PLAYER_START);
     p.yaw = 0; p.pitch = 0.02;
@@ -232,7 +233,7 @@ export class Arena {
     this.hud.showRoster(true);
     this.hud.setOnTarget(false);
     this.titleVfx?.setVisible(false);
-    if (this.player.view) this.player.view.visible = true;
+    this.player.setViewActive?.(true);
 
     this.audio.init();
     this.audio.resume();
@@ -277,7 +278,7 @@ export class Arena {
     this.hud.showHUD(false);
     this.hud.showRoster(false);
     this.hud.setOnTarget(false);
-    if (this.player.view) this.player.view.visible = false;
+    this.player.setViewActive?.(false);
     this.player.dead = false;
     this.titleT = 0;
     this.titleVfx?.setVisible(true);
@@ -321,7 +322,7 @@ export class Arena {
     this._endT = 0; this._shownEnd = false;
     this.hud.showHUD(false);
     this.hud.setOnTarget(false);
-    if (this.player.view) this.player.view.visible = false;
+    this.player.setViewActive?.(false);
     this.audio.sfx(victory ? 'victory' : 'defeat');
     if (victory) {
       this.audio.sfx('gong');
@@ -477,7 +478,7 @@ export class Arena {
     // --- fallen player: the banner stands while an ally still fights
     if (this.player.dead && !this._playerFallen) {
       this._playerFallen = true;
-      if (this.player.view) this.player.view.visible = false;
+      this.player.onFallen?.();
       if (this.allies.some((f) => !f.dead)) this.hud.toast('YOU HAVE FALLEN', 'Your allies fight on', 1700);
     }
 
@@ -719,7 +720,7 @@ export class Arena {
   _stickStrike() {
     const { player, fx, audio } = this;
     const fwd = player.forward();
-    const hit = this.camera.position.clone().addScaledVector(fwd, 2.2);
+    const hit = player.pos.clone().addScaledVector(fwd, 2.2);
     hit.y = Math.max(0.8, Math.min(hit.y, 2.2));
     let hits = 0;
     for (const f of this.enemies) {
